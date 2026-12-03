@@ -1369,3 +1369,39 @@ GitHub 公开口径（我这次是去官方文档核的，不是复述记忆）�
 `search count=10000`／`answer` 正常），push 失败**没有任何副作用**。要推上去需要（a）网络窗口或换 DNS
 （改适配器 DNS／hosts 钉址都属系统变更，要他点头我才动，且 hosts 在 C 盘）＋（b）他完成一次 GitHub 授权
 ＋（c）确认远端仓库确实存在。三条都不成则维持"本地四个 commit"，随时可推。
+
+### 更正上一条（12-03 17:2x）：不是"被中间设备搅"，是**远端仓库不存在** ＋ 本机 DNS 只给了坏地址
+
+上一条我根据 `140.82.112.22` 返回正文 `OK\r\n` 判成"链路被中间设备搅"。**这个结论下早了**——那个地址本身就是
+被污染的解析结果之一，它回什么都不算证据。换一个地址重测，结论变了：
+
+```
+$ curl -4 --resolve github.com:443:57.155.223.240 \
+      "https://github.com/Qin268Ten/M_RAG_Demo.git/info/refs?service=git-upload-pack"
+Repository not found.            ← 这是 GitHub 的真应答
+```
+
+同一条命令走 `140.82.112.22` 回的是 `OK\r\n`（假应答）。所以事实是：**`github.com` 通、git 协议通，
+但 `Qin268Ten/M_RAG_Demo` 这个仓库在 GitHub 上不存在**（或存在但仅对自己可见——未认证时 GitHub 也回
+`Repository not found.`）。旁证：`api.github.com/users/Qin268Ten` 200、`users/Qin268Ten/repos` **空列表**、
+`repos/Qin268Ten/M_RAG_Demo` **404**。本机这边只有 `git remote add` 写进去的 URL，从没推过任何东西。
+
+⇒ **push 上线还差三样**，且都不在仓库内容侧：
+1. **远端仓库要先建**（网页上新建一个**空的**仓库，不要勾"add a README"／"add .gitignore"／"auto-init"——
+   一旦带了初始提交，第一次 push 就得先 merge 或强推）。
+2. **凭据**：本机没有 `gh`、没有 `GITHUB_TOKEN`/`GH_TOKEN`、`~/.ssh` 无密钥；`credential.helper=helper-selector`
+   （GCM）会弹图形授权窗——早先那次 `git ls-remote` 挂 10 分钟就是在等这个窗。要么他点掉授权，
+   要么给一个有 `repo` 范围的 token（**别在聊天里贴明文**，让他自己 `git config` 或在弹窗里输）。
+3. **DNS**：`github.com` 经本机解析器只拿到死地址（`20.6.7.17`，21 s 超时），所以 git 必须临时钉地址才通：
+
+```
+git -c http.curloptResolve=github.com:443:57.155.223.240 push -u origin main
+```
+
+（这是 curl `--resolve` 的等价物：不改 hosts、不要管理员、TLS 仍按域名校验——校验能过恰好说明该 IP 真是 GitHub。）
+根因级的修法是改适配器 DNS 或 hosts 钉址，两者都属系统变更且 hosts 在 C 盘，按 AGENTS 第 10.2 条要他点头我才动。
+
+**仓库内容侧已确认无问题**：`git cat-file -s HEAD:dist/medical_demo_10k.tar.gz` ＝ 磁盘字节数 **52,357,575**，
+`git cat-file blob` 的 SHA256 与磁盘、与 `tools/restore_index.py:PACK_SHA256` **三方逐字相同**
+⇒ `.gitattributes` 的 `binary` 声明生效，Git 没碰过换行；我又把 git 对象里的那份重抽到空目录跑了一遍
+`tools/restore_index.py`，解压与校验都过。工作树干净，五个 commit 随时可推。
