@@ -1344,3 +1344,28 @@ GitHub 公开口径（我这次是去官方文档核的，不是复述记忆）�
 `git push -u origin main`（分支 `main`，remote `github.com/Qin268Ten/M_RAG_Demo`）。**不打 tag**；
 参数只读接口 `GET /api/config/params`＝契约 **0.7.0** 那条链用户已明确"是下一个版本问题"，本轮不做。
 
+
+### push 上线失败：本机到 `github.com:443` 这条线不通（12-03 17:1x，实测归因）
+
+四个 commit 已全在本地（`7f35a9e`／`f83626a`／`5dfbe4a`／`07bf3f6`），`git push -u origin main` **没推上去**。
+原因不是 git 配置、不是权限、不是体积，逐条实测：
+
+1. **本机解析器给 `github.com` 的是死地址**：`python socket.getaddrinfo` → `20.6.7.17`；
+   git 的 verbose 日志同样是 `Trying 20.6.7.17:443...` 然后 21 秒超时。连试 5 次全抽到坏地址。
+   逐地址手测：`20.6.7.17` → HTTP 000（超时）、`20.205.243.166` → 000、
+   `140.82.112.22` → 200、`57.155.223.240` → 200。
+2. **绕开 DNS 也不行**：用 `git -c http.curloptResolve=github.com:443:140.82.112.22`（等价 curl `--resolve`，
+   不动 hosts、不要管理员，TLS 仍按域名校验）之后连接层通了，但 git 报
+   `info/refs not valid: is this a git repository?`；我直接抓该端点正文，拿到的是 **`OK\r\n` 五个字节**，
+   而真正的 smart-HTTP 应答应以 `001e# service=git-upload-pack` 开头 ⇒ **`github.com` 这条线被中间设备搅了**。
+3. **对照组说明这不是我们这边的问题**：`https://api.github.com/` 走同一台机器返回**正常 JSON**、
+   `HEAD https://api.github.com` 200。也就是说 `api.github.com` 通、`github.com` 不通。
+4. 另一件必须他确认的事：`GET https://api.github.com/repos/Qin268Ten/M_RAG_Demo` → **404**，
+   且 `users/Qin268Ten/repos` 的公开列表为空。私有仓库匿名看也是 404，所以**无法判定远端到底建没建**——
+   本机只有 `git remote add` 写进去的 URL。另外**没有 `gh` CLI、没有 `GITHUB_TOKEN`/`GH_TOKEN`、`~/.ssh` 无密钥**，
+   `credential.helper=helper-selector`（GCM）；早前那次 `git ls-remote` 挂住 10 分钟就是 GCM 在等图形授权窗。
+
+**结论与后路**：仓库内容侧零问题（自检 OK、工作树干净、演示包解压后在新进程里 `health built=true`／
+`search count=10000`／`answer` 正常），push 失败**没有任何副作用**。要推上去需要（a）网络窗口或换 DNS
+（改适配器 DNS／hosts 钉址都属系统变更，要他点头我才动，且 hosts 在 C 盘）＋（b）他完成一次 GitHub 授权
+＋（c）确认远端仓库确实存在。三条都不成则维持"本地四个 commit"，随时可推。
