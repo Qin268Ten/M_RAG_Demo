@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<!--
+  区域 A 页面结构留痕（格式与追加规则见 Web/TRACE.md，旧行不删）
+  标识名 | A: Web/index.html#锚点 | 日期 | 类型 | 改动点
+-->
+<!-- index.html#page | A: Web/index.html | 2026-11-30 | 新增 | 单页工作台：topbar 状态灯 + 三张 card（分区状态/模型与语料/当前阶段）+ footer 边界声明；样式走 css/app.css，脚本只加载 js/api.js 与 js/app.js -->
+<!-- index.html#page | A: Web/index.html | 2026-12-01 | 修改 | 契约 v0.3.0 后加两张 card（检索 / 索引重建）并追加加载 js/search.js、js/rebuild.js（顺序必须是 api→app→search→rebuild，后两者依赖 window.API 与 window.App）；刻意仍不加问答区——answer 是桩、对应接口不在契约里 -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG 知识库 · 工作台</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="dot" id="status-dot"></span>
+    <h1>RAG 知识库工作台</h1>
+  </div>
+  <div class="meta">
+    <span>契约版本 <code id="contract-version">—</code></span>
+    <!-- index.html#flow-link | A: Web/index.html#flow-link | 2026-12-03 | 新增 | 任务 A-7 在工作台的唯一改动：顶栏加一个指向 flow.html 的**纯静态链接**（同目录静态文件，不是接口、不进契约、点击不发任何请求）。复用页脚那条 .page-link 的既有样式（外层 span + 内含 a），因此 css/app.css 与 css/flow.css 都无需为它新增一行；刻意用链接而不是 button——它是跳转不是动作。位置在页头 .meta 区、「重新检测」之前，与既有元素同量级 -->
+    <span class="page-link"><a href="flow.html">管线流程图</a></span>
+    <button id="refresh" type="button">重新检测</button>
+  </div>
+</header>
+
+<main>
+  <!-- index.html#layer-rows | A: Web/index.html#layer-rows | 2026-11-30 | 新增 | 四层状态表体，由 app.js:renderHealth() 整块替换 innerHTML；契约字段缺任一子对象都回退 PENDING，前端不推断健康度 -->
+  <section class="card">
+    <h2>分区状态</h2>
+    <p class="hint">本页面只通过 <code>OpenAPI/openapi.yaml</code> 已登记的接口访问后端，不直连模型服务。</p>
+    <table class="layers">
+      <thead><tr><th>层</th><th>状态</th><th>详情</th></tr></thead>
+      <tbody id="layer-rows">
+        <tr><td colspan="3" class="empty">等待健康检测响应…</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- index.html#search-panel | A: Web/index.html#search-panel | 2026-12-01 | 新增 | 检索面板：query 输入框（required，纯空白交给后端 invalid_query 判）+ k 下拉（3/5/10/20，默认 10，契约上限 100）+ dedup 勾选（默认不勾）+ 回车提交；容器由 js/search.js 填充，本卡片自身不发请求 -->
+  <!-- index.html#search-panel | A: Web/index.html#search-panel | 2026-12-01 | 修改 | 实测把 `required` 去掉：浏览器把纯空白判成「值缺失」，不仅拦住 submit、还弹 locale 原生气泡（文案不由我们控制，且自动化会被它卡住）。空串与纯空白一律发给后端，400 invalid_query 的 message 成为唯一口径（curl 实测原文「query 是空串/纯空白：向量无意义，不返回空列表假装查过了」）；代价是空查询多一次约 5 ms 的往返 -->
+  <!-- index.html#search-panel | A: Web/index.html#search-panel | 2026-12-01 | 修改 | 契约 v0.4.0 + 切库到 medical_full（96 万条）后修正冷启动口径：旧句「首调 2.2 s、之后 114～125 ms」是 10k 库时代的数，现在实测**首查 25.7 s**、warm 261～284 ms，故补写超时已调到 120 s（真因见 js/api.js:TIMEOUTS 追加行）。下拉 `selected` 仍是 10 —— 工作台**始终显式传 k**，所以服务端默认 k 从 10 改 20 对本卡片无影响（不写成"默认 10"免得和契约默认值混读）；控件与逻辑未动 -->
+  <section class="card" id="search-panel">
+    <h2>检索</h2>
+    <p class="hint">向量检索走已登记接口（契约 <code>searchCorpus</code>）：查询现场向量化后在集合里取 cosine top-k。
+      首次查询要付冷启动（切库到 <code>medical_full</code> 后实测<strong>首查 25.7 s</strong>：chromadb 懒加载 + 把 96 万条 HNSW 图读进内存；之后约 261～284 ms）。客户端超时已按此调成 120 s。</p>
+    <form id="search-form" class="search-form" autocomplete="off">
+      <input id="search-query" type="text" placeholder="输入问句，回车检索">
+      <label class="field">返回条数
+        <select id="search-k">
+          <option value="3">3</option>
+          <option value="5">5</option>
+          <option value="10" selected>10</option>
+          <option value="20">20</option>
+        </select>
+      </label>
+      <label class="field check"><input id="search-dedup" type="checkbox"> 同文去重</label>
+      <button id="search-go" type="submit">检索</button>
+    </form>
+    <div class="summary" id="search-summary"></div>
+    <div class="notice" id="search-notice"></div>
+    <div class="issues" id="search-issues"></div>
+    <ol class="hits" id="search-results"></ol>
+    <!-- index.html#search-disclaimer | A: Web/index.html#search-disclaimer | 2026-12-01 | 新增 | 对外免责声明（AGENTS.md 5.4 表第 8 条），静态常驻、不随结果重渲染消失，也不是 js 拼出来的 -->
+    <p class="disclaimer" id="search-disclaimer">内容来自用户生成医疗问答语料，可能存在错误，不构成医学建议。</p>
+  </section>
+
+  <!-- index.html#rebuild-panel | A: Web/index.html#rebuild-panel | 2026-12-01 | 新增 | 索引重建面板：单个破坏性按钮（点击即禁用 + window.confirm 二次确认）+ spinner 与已耗时计时 + 结果摘要（n_chunks/partial/clean/耗时）；由 js/rebuild.js 驱动，页面加载时绝不自动触发 -->
+  <!-- index.html#rebuild-panel | A: Web/index.html#rebuild-panel | 2026-12-01 | 新增 | 索引重建面板：单个破坏性按钮（点击即禁用 + window.confirm 二次确认）+ spinner 与已耗时计时 + 结果摘要（n_chunks/partial/clean/耗时）；由 js/rebuild.js 驱动，页面加载时绝不自动触发 -->
+  <!-- index.html#rebuild-panel | A: Web/index.html#rebuild-panel | 2026-12-01 | 修改 | 切库后重写提示，旧句「实测 10,000 条约 172.5 s。当前索引是部分索引」两句都过期了（10k 库已退到 `data/index_10k` 作基线）。新口径：默认 collection＝`medical_full` 960,526 条、五段式分段建库实测 5 小时 03 分、点它＝先 drop 现役全量库、B 层 `ALLOWED_FIELDS` 只有 limit/collection/batch_size 所以续跑参数传不到 HTTP、客户端 900 s 已不够（超时≠没跑）。**「≥10 分钟」那句保留但按新事实改判**：不再当作"余量充足"的证据，而是明说这个等待上限盖不住五小时、重点落回"不该点"。按钮/逻辑/spinner 一律未动，只改文案 -->
+  <section class="card" id="rebuild-panel">
+    <h2>索引重建</h2>
+    <p class="hint">同步阻塞操作。默认 collection 现为 <code>medical_full</code>＝<strong>960,526 条现役全量库</strong>（五段式分段建库实测 <strong>5 小时 03 分</strong>；10,000 条那份已退到 <code>data/index_10k</code> 只作基线）。
+      <strong>点这个按钮＝先 drop 现役全量库，再同步跑五个小时</strong>，期间状态表里的 <code>data/ 语料与索引</code> 显示 PENDING（<code>index.built</code> 变 false）、检索返回 <code>ok=false</code>。
+      B 层的 <code>ALLOWED_FIELDS</code> 只收 <code>limit/collection/batch_size</code>，分段续跑用的 <code>offset/append/finalize</code> <strong>传不到 HTTP</strong>，所以中断不能续跑、只能从头再来。
+      客户端等待上限仍是 900 s（满足契约要求的 ≥10 分钟），但按新事实这<strong>盖不住五小时</strong>：15 分钟后页面会报超时，而<strong>服务端仍在继续重建</strong>——别把超时当成「没跑」去重试。
+      除非明确要重建，不要点。</p>
+    <div class="row">
+      <button id="rebuild-btn" type="button" class="danger">重建索引</button>
+      <span class="progress" id="rebuild-progress" hidden><span class="spinner"></span><span id="rebuild-elapsed">已耗时 00:00</span></span>
+    </div>
+    <div class="summary" id="rebuild-summary"></div>
+    <div class="issues" id="rebuild-issues"></div>
+  </section>
+
+  <!-- index.html#model-list | A: Web/index.html#model-list | 2026-11-30 | 新增 | 四格摘要（embed/llm/模型数/语料）+ 本机模型清单，命中配置模型的条目标 embed/llm 标签；数据同样来自 renderHealth()，无独立请求 -->
+  <section class="card">
+    <h2>模型与语料</h2>
+    <div class="grid">
+      <div><label>Embedding</label><div class="val" id="embed-model">—</div></div>
+      <div><label>生成模型</label><div class="val" id="llm-model">—</div></div>
+      <div><label>本机模型数</label><div class="val" id="model-count">—</div></div>
+      <div><label>语料文件 / 索引</label><div class="val" id="corpus">—</div></div>
+    </div>
+    <ul class="models" id="model-list"></ul>
+  </section>
+
+  <!-- index.html#issues | A: Web/index.html#issues | 2026-11-30 | 新增 | 渲染 rag.issues 文案列表（空则显示「无」）；本节文案说明 RAG 能力尚未实现 -->
+  <!-- index.html#issues | A: Web/index.html#issues | 2026-12-01 | 修改 | 口径过期，按用户点名改写：正文改为「解析/向量化/入库/检索已上线、问答未实现」，并删掉旧行里「接口登记前不出现任何检索/问答控件」这句已失效的约束（该删除是对本区「旧行不删」的一次豁免，已在 Web/TRACE.md 追加说明；旧行原文保留在 TRACE.md 第 4 节） -->
+  <!-- index.html#issues | A: Web/index.html#issues | 2026-12-03 | 修改 | 修两处已知假话（AGENTS §8-18 第②条，12-03 由总汇报者点名）：① 硬编的「契约 v0.3.0」删掉——版本号只走页头 `getHealth` 回显，写死一次就漂移一次（同 §8-16 那条"带数值/状态的字符串禁止写死 HTML"）；② 「问答（answer）仍未实现」在 C-4/C-5 与 B-7 之后已是假话，改为如实的分层描述。**本卡片刻意不新增任何带数字或带版本号的字符串**，只写不随时间漂移的策略性事实；也不给工作台加答案面板（问答的对外界面在用户页，工作台要读原始字段直接用接口即可） -->
+  <section class="card">
+    <h2>当前阶段</h2>
+    <p class="hint">工作流与分区约束已落地（见 <code>AGENTS.md</code>）；契约版本以页头从 <code>getHealth</code> 回显的为准，本卡片不再硬编版本号。RAG 侧<strong>解析 / 向量化 / 入库 / 向量检索 / 问答编排（含分层拒答与急症识别）已上线</strong>
+    （语料方向＝中文医疗 Multi-CPR，不切块，一行一 passage）。仍没做的：语料上传通道、跨域（ecom／video）检索、以及把引用做成「第几章第几节」——这份语料没有文档级结构，来源只能引到 <code>pid</code> 与原文片段。
+    问答的对外界面在<strong>普通用户页</strong>；本工作台仍只做分区状态、检索与索引运维，不重复渲染答案。</p>
+    <div class="issues" id="issues"></div>
+  </section>
+</main>
+
+<footer>
+  <span>Web/ 只负责渲染与交互 · Flask/ 只做 HTTP · RAG/ 独占 data/ 写入 · 接口以 OpenAPI/ 为准</span>
+  <!-- index.html#page-link | A: Web/index.html#page-link | 2026-12-01 | 新增 | 任务 d 唯一允许的 index.html 改动：页脚加一个指向普通用户页的相对链接（静态文件，不是接口，不进契约）；其余内容与样式一律未动，反向链接在 user.html 页脚 -->
+  <span class="page-link"><a href="user.html">普通用户页：user.html</a></span>
+  <span id="probe-time"></span>
+</footer>
+
+<script src="js/api.js"></script>
+<script src="js/app.js"></script>
+<script src="js/search.js"></script>
+<script src="js/rebuild.js"></script>
+</body>
+</html>

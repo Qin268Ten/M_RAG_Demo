@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<!--
+  区域 A 页面结构留痕（格式与追加规则见 Web/TRACE.md，旧行不删）
+  标识名 | A: Web/flow.html#锚点 | 日期 | 类型 | 改动点
+-->
+<!-- flow.html#page | A: Web/flow.html | 2026-12-03 | 新增 | 任务 A-7 的 RAG 管线流程图独立页：五段（入库 → 首次检索 → 重排 → RRF 注入 → 五层拒答）顺序即判据，不许调换。内容照抄 docs/RETRIEVAL_SPEC.md §1/§2/§3/§7 与 AGENTS.md 5.4，未另写一套口径。零 JS、零请求、零接口调用——本页是静态说明页，数值一律指路 RAG/config.py 而不写死 -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG 管线流程图 · 内部说明</title>
+<!-- flow.html#styles | A: Web/flow.html#styles | 2026-12-03 | 新增 | 双样式表：css/app.css 只取深色变量与卡片骨架（与工作台同一套取色入口，避免把 9 个十六进制值复制到第二个文件里造成漂移），css/flow.css 只写本图的流程/分岔/闸门样式。刻意不加载 js/app.js——它会无条件调 health 把内部状态带上首屏（user.html 的先例同理） -->
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/flow.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <h1>RAG 管线流程图</h1>
+    <span class="f-aud">内部说明页 · 后部人员</span>
+  </div>
+  <div class="meta">
+    <a class="f-back" href="index.html">返回工作台</a>
+    <a class="f-back" href="user.html">普通用户页</a>
+  </div>
+</header>
+
+<main class="flow">
+  <!-- flow.html#assert | A: Web/flow.html#assert | 2026-12-03 | 新增 | 数值规则声明条（任务书要求逐字落在这里）：本页只画结构与判据，所有阈值与配额住在 RAG/config.py，换 collection／embedding／reranker／池深任一要件都必须重标 -->
+  <p class="f-assert">本页只画结构与判据；所有阈值与配额住在 <code>RAG/config.py</code>，换 collection／embedding／reranker／池深任一要件都必须重标，数值以运行时为准。</p>
+
+  <!-- flow.html#legend | A: Web/flow.html#legend | 2026-12-03 | 新增 | 图例：主路／条件触发／判据／非判据／省钱用 五枚标记的含义，以及"实线框=默认执行、虚线框=可降级"的读法约定 -->
+  <section class="card f-legend">
+    <h2>怎么读这张图</h2>
+    <ul class="f-lg">
+      <li><span class="f-chip main">主路</span>默认每问都走的环节，实线框。</li>
+      <li><span class="f-chip cond">条件触发</span>只在问答路、且按需才执行的环节，虚线框——它不在默认检索路上。</li>
+      <li><span class="f-chip judge">判据</span>能决定"答不答"的环节，只有带这枚的才是判据。</li>
+      <li><span class="f-chip notjudge">不是判据</span>看着像阈值但它不参与决定，画出来是为了防止后来人把它当判据（AGENTS §8 第 17 条第①项）。</li>
+      <li><span class="f-chip cost">省钱用</span>只影响调不调模型、不影响答对答错的环节。</li>
+    </ul>
+    <p class="hint">两条最容易看错的线：一是<strong>检索接口在第二段就结束了</strong>，重排与五层判定全在问答接口那一路；二是<strong>五层的先后顺序本身就是结论</strong>，调换就会改变对外行为（详见第 ⑤ 段开头那句）。</p>
+  </section>
+
+  <!-- flow.html#stage1 | A: Web/flow.html#stage1 | 2026-12-03 | 新增 | 第①段 切块/入库：不切块、一条 passage 一向量、chunk_id=doc_id:pid、bge-m3+Chroma+cosine、结果侧去重按 text 且默认关闭（出处 AGENTS 5.4 + RETRIEVAL_SPEC §1/§3） -->
+  <section class="card stage">
+    <h2><span class="stage-no">①</span>切块 / 入库<span class="stage-tag">写 <code>data/</code> 的唯一一段</span></h2>
+    <div class="stage-body">
+      <p class="stage-lead">语料唯一入口是 <code>data/raw/</code>（用户资产，任何代码不得删改）。第三方数据集原件在 <code>data/datasets/</code>，代码只读、<strong>不参与扫描入库</strong>；要入库就得先把挑中的文件复制进 <code>data/raw/</code>。</p>
+      <ul class="facts">
+        <li><strong>不切块。</strong>一条 Multi-CPR <code>medical</code> passage ＝ 一个向量。passage 本身就是上游切好的段落，再切会让一个 <code>pid</code> 变成多张彩票，指标就不是 Multi-CPR 那个口径了（<code>build.json</code> 里 <code>chunker</code> 记为 none）。</li>
+        <li><strong><code>chunk_id</code> 逐字等于 Chroma 的 <code>ids</code></strong>，形如 <code>doc_id:pid</code>。<code>pid</code> 必须保住——它是与 qrels 对齐做检索评测的唯一钥匙，换成 <code>seq</code> 就丢了。</li>
+        <li><strong>向量化：</strong>embedding ＝ <code>bge-m3</code>，向量由它算好后显式传给 Chroma，<strong>不用</strong> Chroma 自带的默认 embedding（那会在运行时偷偷下载模型）。</li>
+        <li><strong>向量库：</strong>Chroma 持久库（<code>data/index/</code>），HNSW 索引，距离函数 <code>cosine</code>。</li>
+        <li><strong>元数据：</strong><code>data/meta/</code> 三件套 <code>documents.jsonl</code> / <code>chunks.jsonl</code> / <code>build.json</code>，外加查询期影子 <code>chunks.sqlite3</code>。<code>build.json</code> 必须如实记 <code>partial</code> 与 <code>clean</code>——<strong>部分索引不得伪装成全量</strong>。</li>
+        <li><strong>结果侧去重：</strong>按 <code>text</code> 完全相同，<strong>只放结果侧、不放索引侧</strong>，默认关闭。</li>
+      </ul>
+      <p class="f-warn">两条红线：<code>train.query.txt</code> / <code>dev.query.txt</code> / <code>qrels.*.tsv</code> 与数据集包内的训练代码<strong>一律不得入库</strong>（金标掺进检索集＝自测作弊，指标全部失真）；不混域（只索引 <code>medical</code>）。</p>
+      <p class="f-warn">HNSW 的波束与建图参数<strong>只能建库那一刻生效</strong>，对已存在的集合再传＝静默失败；改它属"删集合 + 重建"，是写 <code>data/index/</code> 的高危操作。</p>
+    </div>
+  </section>
+
+  <div class="arrow" aria-hidden="true"></div>
+
+  <!-- flow.html#stage2 | A: Web/flow.html#stage2 | 2026-12-03 | 新增 | 第②段 首次检索（粗召回）：query 向量化 → HNSW 取候选池 → score=1−distance；重点标注 distance 实测可为负 ⇒ score 不是 0~1、只作序内相对量、前端禁百分比（RETRIEVAL_SPEC §2.1 + AGENTS §6） -->
+  <section class="card stage">
+    <h2><span class="stage-no">②</span>首次检索（粗召回）<span class="stage-tag">唯一一段两条路共用</span></h2>
+    <div class="stage-body">
+      <div class="f-chain">
+        <span class="f-node">问句</span><span class="f-sep">→</span>
+        <span class="f-node">bge-m3 向量化</span><span class="f-sep">→</span>
+        <span class="f-node">Chroma HNSW 取候选池</span><span class="f-sep">→</span>
+        <span class="f-node">按 distance 升序排</span><span class="f-sep">→</span>
+        <span class="f-node">名次 + score</span>
+      </div>
+      <ul class="facts">
+        <li><strong>打分口径：</strong><code>score = 1 − cosine_distance</code>。排序在引擎里<strong>显式按 distance 升序做过一遍</strong>，不依赖向量库的返回顺序。</li>
+        <li><strong>实测 distance 可为负</strong>（浮点尾差，自匹配也会出现负值）⇒ score <strong>不落在 0～1 区间</strong>、不是概率、不是百分比。刻意<strong>不做非负裁剪</strong>（裁剪＝撒谎），也禁止写 <code>distance &gt;= 0</code> 这类阈值。</li>
+        <li>因此展示层有一条硬规矩（AGENTS §6）：<strong>分数禁止渲染成百分比或任何"相关概率"措辞</strong>，只给名次或档位标签。</li>
+        <li><code>top_k</code> 会被集合实际条数截断（取回条数不得超过库内行数），截断会<strong>如实写进 <code>issues</code></strong>，不静默。</li>
+        <li>距离函数有没有被静默改坏有个免费判别法：cosine 距离有固定上界，一旦实测超过它，说明空间已回落成 l2——此时"score = 1 − distance"与"距离可为负"两个前提全废，指标不报错但会变垃圾。</li>
+      </ul>
+      <p class="hint">本段没有的东西：<strong>没有词法/稀疏路，没有重排，没有融合权重</strong>（<code>β</code> 这个参数不存在，因为没有第二路可加权）。</p>
+    </div>
+  </section>
+
+  <div class="arrow" aria-hidden="true"></div>
+
+  <!-- flow.html#split | A: Web/flow.html#split | 2026-12-03 | 新增 | 路由分岔：/api/search 在第②段就结束（无重排、无融合、无拒答层），/api/ask 才继续往下。任务书点名必须把这条区分画清楚，所以做成左右两条泳道 + 一条终止线 -->
+  <section class="card f-split">
+    <h2>从这里分岔：两个接口走的深度不一样</h2>
+    <div class="lanes">
+      <div class="lane stop">
+        <p class="lane-h">检索接口 <code>POST /api/search</code> —— <strong>到此为止</strong></p>
+        <ul class="facts tight">
+          <li>只回第②段的名次与 <code>score</code>，<strong>完全没有重排、没有 RRF、没有任何拒答层</strong>。</li>
+          <li>不会拒答：再离谱的问句也会返回一批"最不像无关"的段落。相关度不够这件事，检索层给不出结论。</li>
+          <li>工作台面板与用户页取原文正文都走这一路（用户页是并发发的一发，只为把 <code>pid</code> 映射成原文）。</li>
+        </ul>
+        <p class="lane-end">出口：命中列表 ← 渲染成段落卡片</p>
+      </div>
+      <div class="lane go">
+        <p class="lane-h">问答接口 <code>POST /api/ask</code> —— <strong>继续往下</strong></p>
+        <ul class="facts tight">
+          <li>从第③段起才进入重排与注入融合，再进五层判定。</li>
+          <li>重排是<strong>按需触发</strong>的，不在默认检索路上——同一批向量、同一次问句，走 <code>search</code> 不付重排成本，走 <code>ask</code> 才付。</li>
+          <li>问答的对外界面在普通用户页；工作台不重复渲染答案。</li>
+        </ul>
+        <p class="lane-end">继续 ↓ 第③段</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="arrow ask" aria-hidden="true"></div>
+
+  <!-- flow.html#stage3 | A: Web/flow.html#stage3 | 2026-12-03 | 新增 | 第③段 重排：cross-encoder bge-reranker-v2-m3 int8（CPU）、按需触发不在默认检索路、分数是未归一化 logits、批形钉死为"逐条过图"否则 int8 图 padding 泄漏换批形就换分；权重缺失＝退回纯余弦并写 issues，同时第③层 p1 闸整层失效 -->
+  <section class="card stage ask-only cond-frame">
+    <h2><span class="stage-no">③</span>重排（rerank）<span class="stage-tag cond">条件触发 · 仅问答路</span></h2>
+    <div class="stage-body">
+      <p class="stage-lead">cross-encoder <code>bge-reranker-v2-m3</code>（int8 ONNX，本机只有 CPU 执行提供方；Ollama 没有重排接口，别指望走模型服务）。它<strong>不是向量检索</strong>：把问句和每条候选拼在一起逐对打分，所以贵，所以只能按需触发、不能进默认检索路。</p>
+      <ul class="facts">
+        <li><strong>分数是未归一化的 logits</strong>，可为负，同样只作序内相对量——第②段那条"禁止百分比"的规矩在这里一样成立。</li>
+        <li><strong>批形是量具的一部分。</strong>每条候选按自身长度单独过图（批形钉死），否则 int8 图的 padding 泄漏会让同一对 (query, passage) 换个批组成就换个分，阈值就无法在线复现。</li>
+        <li><strong>接重排买的是注入召回，不是判别力。</strong>同尺配对下，重排的误杀率与"免费的纯余弦判据"打平；它真正多兑现的是"金标能不能进 Prompt"。这句必须写在图上，否则后来人会以为重排是为了让拒答更准。</li>
+        <li><strong>降级不是报错：</strong>重排权重缺失／损坏／开关关闭时，问答编排自动退回纯余弦并写一条 <code>issues</code>，服务照常返回。<span class="f-danger">代价是第③层 <code>p1</code> 闸整层失效</span>——<code>p1</code> 是从重排分算出来的，阈值随之不再适用。换机器＝静默换尺子。</li>
+      </ul>
+      <p class="hint">池深、批形、截断长度等取值全在 <code>RAG/config.py</code>；本页不写，因为池深与 <code>p1</code> 阈值是<strong>绑死</strong>的，写一个数就等于写死两个决策。</p>
+    </div>
+  </section>
+
+  <div class="arrow ask" aria-hidden="true"></div>
+
+  <!-- flow.html#stage4 | A: Web/flow.html#stage4 | 2026-12-03 | 新增 | 第④段 RRF 注入融合：两路名次的倒数融合 1/(k+cos_rank)+1/(k+rr_rank)，取固定槽位注入 Prompt；选它的理由＝只吃名次、不受"重排分是未归一化 logits"牵连、免旋钮、损失面最小。k／槽位数／池深／预算一律不写数值 -->
+  <section class="card stage ask-only cond-frame">
+    <h2><span class="stage-no">④</span>RRF 名次融合 → 注入<span class="stage-tag cond">仅问答路</span></h2>
+    <div class="stage-body">
+      <p class="stage-lead">把"余弦名次"和"重排名次"做<strong>排名倒数融合</strong>：<code>1/(k + cos_rank) + 1/(k + rr_rank)</code>，再取固定槽位拼进 Prompt。这里的 <code>k</code> 是 RRF 常数，<strong>取值见 <code>RAG/config.py</code></strong>，不是接口参数里的 k。</p>
+      <ul class="facts">
+        <li><strong>为什么是 RRF 而不是加权融合／配额切分／学习式组合器：</strong>它只吃名次，因此不受"重排分是未归一化 logits"这件事牵连；不用调权重旋钮；被它挤出注入集的题最少（损失面最小）。</li>
+        <li><strong>为什么不是"取两路并集就行"：</strong>注入受运行时上下文预算约束——Prompt、草稿、支撑校验两发共享同一份预算，槽位是预算的结果而不是偏好。</li>
+        <li>融合层已经榨干：换任何融合公式的可改善空间都落在噪声带内，<strong>后续提升只能去召回侧找</strong>（图上用这条代替任何具体百分比）。</li>
+      </ul>
+      <p class="hint">注入哪几段、每段留多少字（每段上限会裁断长段并把这件事写进 <code>issues</code>）都由 <code>RAG/config.py</code> 决定，本页不列数字。</p>
+    </div>
+  </section>
+
+  <div class="arrow ask" aria-hidden="true"></div>
+
+  <!-- flow.html#stage5 | A: Web/flow.html#stage5 | 2026-12-03 | 新增 | 第⑤段 五层拒答判定（顺序＝① 急症识别 → ② 相关度粗闸(只省钱、非判据) → ③ p1 闸 → ④ 模型自判 NO_EVIDENCE → ⑤ 第二发支撑校验）。两条既有事实必须在图上：先判急症再判拒答；重排权重缺失时第③层整层失效 -->
+  <section class="card stage ask-only">
+    <h2><span class="stage-no">⑤</span>五层拒答判定<span class="stage-tag">顺序本身是判据</span></h2>
+    <p class="f-assert2">首要原则：<strong>宁拒答不错答</strong>。五层可以合并实现，但先后不能换——尤其"先判急症、再判拒答"：顺序反过来，急症问句会先收到一句冷冰冰的「语料中未找到相关内容」。</p>
+    <ol class="gates">
+      <li class="gate">
+        <p class="gate-h"><span class="gate-no">1</span><span class="gate-name">急症识别</span><span class="f-chip judge">判据</span><span class="f-chip front">置顶，与拒答并列</span></p>
+        <p class="gate-b">词表命中即置 <code>emergency=true</code>，回 <code>emergency_advice</code> 与命中的说法。<strong>这一层不进拒答链的判定，它是"即使拒答也要说的那句话"</strong>；实现落在引擎侧（前端不做业务判断），用户页把急症条排在答案之前、量级刻意高于免责句。</p>
+      </li>
+      <li class="gate">
+        <p class="gate-h"><span class="gate-no">2</span><span class="gate-name">相关度粗闸</span><span class="f-chip notjudge">不是判据</span><span class="f-chip cost">省钱用</span></p>
+        <p class="gate-b">明显离谱的问句就不调模型，省一次推理。<span class="f-danger">它不参与"答不答"的决定</span>：实测最"无关"的那条问句，其 top1 相关度比多数真命中题还高——单一距离阈值想拦住无关句，就会误拒大量真命中。它防的是闲聊类 OOD，在标准评测集上近乎惰性，因此<strong>保留但不计入拒答层</strong>。</p>
+      </li>
+      <li class="gate">
+        <p class="gate-h"><span class="gate-no">3</span><span class="gate-name"><code>p1</code> 闸（第 2.5 层）</span><span class="f-chip judge">判据</span><span class="f-chip cond">依赖第③段</span></p>
+        <p class="gate-b">判据用<strong>题内量</strong> <code>p1 = softmax(池内重排 logits).max()</code>——衡量"这一题的证据在池子里有多集中"，而不是某段的绝对分。<strong>归一化只做在判据上，绝不做在展示上</strong>（展示禁百分制，概率标定也弃：池内金标率极低，标定值会趴在 0 附近，只会把不可标定的量伪装成概率）。阈值绑 collection ＋ embedding ＋ reranker ＋ 池深 ＋ 采样温度，换任一要件必须重标。<strong>权重缺失 ⇒ 本层整层失效。</strong></p>
+      </li>
+      <li class="gate">
+        <p class="gate-h"><span class="gate-no">4</span><span class="gate-name">模型自判</span><span class="f-chip judge">判据 · 主判据</span></p>
+        <p class="gate-b">在同一次生成调用里要求"参考段落答不了就只输出 <code>NO_EVIDENCE</code>"，引擎把它翻译成固定话术「语料中未找到相关内容」。<strong>草稿里出现该标记即拒答</strong>，包括被夹在别的话里的脏输出（判据用宽松匹配并回记原始文本，不用"开头等于"）。反过来：<strong>拒答措辞的写法只作 issue 记录，绝不作为判据</strong>，也不许拿"答案长度"当闸门来挡长拒答。</p>
+      </li>
+      <li class="gate">
+        <p class="gate-h"><span class="gate-no">5</span><span class="gate-name">第二发支撑校验</span><span class="f-chip judge">判据</span><span class="f-chip second">另一次调用</span></p>
+        <p class="gate-b">对已经产出的草稿再问一发：<code>verification.verdict</code> 取「有支撑／无支撑」。它抓的是"<strong>金标在场但答案编了内容</strong>"——第④层挡不住的那一类。代价近乎为零，所以保留。校验层跑在草稿之后，这也是本页<strong>没有做流式输出</strong>的机制原因。</p>
+      </li>
+    </ol>
+
+    <div class="f-outcomes">
+      <p class="f-out"><span class="f-chip ok">作答</span>答案正文 + 来源标签（点开是原文与 <code>pid</code>）；相关度不足时挂<strong>降级提示</strong>——这一层不能省，它是第②层"不是判据"之后唯一还在提醒用户的东西。</p>
+      <p class="f-out"><span class="f-chip refuse">拒答</span>仍是成功响应、固定话术，<strong>来源标签照列</strong>，急症条该出现照样出现。拒答不是错误。</p>
+      <p class="f-out"><span class="f-chip down">通路没跑通</span><code>ok=false</code> 也是 HTTP 200，意思是链路没跑通（集合不存在、索引未就绪、模型没起来），<strong>必须与"没查到"用两句不同的话</strong>——不许把服务故障说成语料缺失。</p>
+    </div>
+  </section>
+
+  <!-- flow.html#omit | A: Web/flow.html#omit | 2026-12-03 | 新增 | 刻意不显示的数值清单（AGENTS §8-16 岔路①）：写死一次就漂移一次，历史上默认 k 与现役 collection 都改过一次；这里只列"不写什么"，不列值 -->
+  <section class="card f-omit">
+    <h2>本页刻意不出现的数值</h2>
+    <ul class="omit-list">
+      <li>返回条数 <code>k</code> 与其硬上限</li>
+      <li>候选池深、重排打分数</li>
+      <li>RRF 常数与注入槽位数</li>
+      <li>各层阈值（粗闸、<code>p1</code>）</li>
+      <li>embedding 维度、HNSW 波束/建图参数</li>
+      <li>Prompt 字数与 token 预算、每段截断长度</li>
+      <li>集合条数与集合名、各阶段耗时与客户端超时</li>
+    </ul>
+    <p class="hint">理由不是"嫌麻烦"，是这些值<strong>真的改过</strong>：对外默认 k 从一档改到另一档、现役 collection 从万级换到百万级都发生过。任何写进 HTML 的副本，在下次改动后就是一句假话——而这张图的用途恰恰是让人照着它理解系统。要数值请看运行时报文、<code>RAG/config.py</code>，或工作台的接口响应区。</p>
+  </section>
+
+  <section class="card f-src">
+    <h2>口径出处（本页只照抄，不另写一套）</h2>
+    <ul class="facts tight">
+      <li>检索与评分口径：<code>docs/RETRIEVAL_SPEC.md</code> 第 1 节（现状＝单路稠密检索）、第 2 节（两级评分、score 可为负）、第 3 节（参数一览、β 不存在）、第 7 节（拒答判据与注入定案全记录）。</li>
+      <li>语料与切块口径：<code>AGENTS.md</code> 第 5.4 节（中文医疗 Multi-CPR、不切块、<code>chunk_id=doc_id:pid</code>、已知问题清单）。</li>
+      <li>分区与展示红线：<code>AGENTS.md</code> 第 2 节（跨区只有一条通道）、第 6 节（分数不许带绝对语义）。</li>
+      <li>本页是<strong>静态说明页</strong>：不发请求、不调接口、不加载 <code>js/api.js</code>；页面里出现的接口名只是文字，不是调用点。</li>
+    </ul>
+  </section>
+
+  <p class="disclaimer">语料为用户生成（UGC）的中文医疗问答，不是权威医学指南，可能存在错误；本页与管线输出的任何内容都<strong>不构成医学建议</strong>，突发或正在发生的症状请立即就医或拨打急救电话。</p>
+</main>
+
+<footer class="f-foot">
+  <span>Web/ 只负责渲染与交互 · Flask/ 只做 HTTP · RAG/ 独占 data/ 写入 · 接口以 OpenAPI/ 为准</span>
+  <span class="page-link"><a href="index.html">工作台</a> · <a href="user.html">普通用户页</a></span>
+</footer>
+</body>
+</html>

@@ -1,0 +1,151 @@
+/*
+  区域 A · 管线流程图样式（任务 A-7，2026-12-03）
+  标识名 | A: Web/css/flow.css:选择器组 | 日期 | 类型 | 改动点
+  本页刻意**不重写配色体系**：颜色一律从 css/app.css 的 :root 变量取（app.css 与 flow.css 双链接），这里只新增三枚流程专用变量（问答路强调色、终止线色、判据底色），避免出现第二套十六进制值导致漂移。
+  flow.css:shell | A: Web/css/flow.css:main.flow,.f-aud,.f-back | 2026-12-03 | 新增 | 页面骨架沿用 app.css 的深色 topbar/card，只把主区放宽到 1040px 并给流程留出纵向节奏；顶栏两个返回链接走 --muted、hover 才变主色（与 .page-link 同一视觉量级）
+  flow.css:assert | A: Web/flow.html#assert | 2026-12-03 | 新增 | 数值规则声明条：主色左边框 + panel-2 底，全页最需要一眼看到的约束，所以排在第一个元素
+  flow.css:legend | A: Web/css/flow.css:.f-legend,.f-lg,.f-chip | 2026-12-03 | 新增 | 图例与七枚小徽标（主路/条件触发/判据/不是判据/省钱用/置顶/另一次调用/作答/拒答/通路没跑通），全部是文字标签不用图标库
+  flow.css:stage | A: Web/css/flow.css:.stage,.stage-no,.stage-tag,.stage-lead,.facts | 2026-12-03 | 新增 | 五段卡片：序号圆徽 + 标题 + 归属标签 + 要点列表；.facts 用 disc 列表而非表格，保证窄屏不横向溢出
+  flow.css:arrow | A: Web/css/flow.css:.arrow,.arrow.ask | 2026-12-03 | 新增 | 纯 CSS 竖向连接线 + 三角箭头（::before 线、::after 头），无图片无 SVG 依赖；问答路段的箭头换成主色，视觉上区分"这条线只有 ask 走"
+  flow.css:split | A: Web/css/flow.css:.f-split,.lanes,.lane | 2026-12-03 | 新增 | 路由分岔两条泳道：左＝检索接口终止（橙描边、lane-end 收口），右＝问答接口继续（主色描边）；≤860px 降单列，两条泳道谁都不被隐藏
+  flow.css:gates | A: Web/css/flow.css:.gates,.gate,.gate-no,.gate-name,.gate-b | 2026-12-03 | 新增 | 五层拒答判定：有序列表，序号 + 判据徽标 + 说明；顺序即判据，所以用 ol 的编号而不是无序列表
+  flow.css:omit | A: Web/css/flow.css:.f-omit,.omit-list,.f-warn,.f-danger | 2026-12-03 | 新增 | "刻意不显示的数值"胶囊清单（flex-wrap，永不溢出）与两处警示（红线橙字、失效强调）
+*/
+:root {
+  --ask: #3fb37f;        /* 问答路强调色，直接复用 --ok 的同一支，不另起新色 */
+  --stop: #d9822b;       /* 检索接口的终止线，复用 --bad 的同一支 */
+  --judge: rgba(63, 179, 127, .12);
+}
+
+main.flow { max-width: 1040px; gap: 14px; }
+
+.f-aud {
+  font-size: 11px; color: var(--muted); border: 1px solid var(--line);
+  border-radius: 20px; padding: 2px 9px; margin-left: 4px;
+}
+.f-back {
+  color: var(--muted); text-decoration: none; font-size: 12px;
+  border-bottom: 1px solid transparent;
+}
+.f-back:hover { color: var(--ok); border-bottom-color: var(--ok); }
+
+/* 数值规则声明条 */
+.f-assert, .f-assert2 {
+  margin: 0; padding: 12px 15px; font-size: 13px; line-height: 1.7;
+  background: var(--panel-2); border: 1px solid var(--line);
+  border-left: 4px solid var(--ok); border-radius: 8px; color: var(--text);
+}
+.f-assert2 { border-left-color: var(--bad); font-size: 12.5px; }
+
+/* 图例 */
+.f-legend .f-lg { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.f-legend .f-lg li { font-size: 12.5px; color: var(--muted); }
+.f-chip {
+  display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 20px;
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--muted);
+  letter-spacing: .3px; margin-right: 2px;
+}
+.f-chip.main { border-color: #2f5c48; color: var(--ok); }
+.f-chip.cond { border-style: dashed; border-color: #5a4426; color: var(--bad); }
+.f-chip.judge { background: var(--judge); border-color: #2f5c48; color: var(--ok); }
+.f-chip.notjudge { border-color: #5a4426; color: var(--bad); }
+.f-chip.cost { color: #b9c6d8; }
+.f-chip.front, .f-chip.second { color: #b9c6d8; font-style: normal; }
+.f-chip.ok { border-color: #2f5c48; color: var(--ok); }
+.f-chip.refuse { color: var(--muted); }
+.f-chip.down { border-color: #5a4426; color: var(--bad); }
+
+/* 五段卡片 */
+.stage { position: relative; }
+.stage h2 { font-size: 15px; color: var(--text); letter-spacing: .2px; display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.stage-no {
+  flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--panel-2); border: 1px solid #2f5c48; color: var(--ok); font-size: 12px;
+}
+.stage-tag { font-size: 11px; font-weight: 400; color: var(--muted); border: 1px solid var(--line); border-radius: 20px; padding: 1px 9px; }
+.stage-tag.cond { border-style: dashed; border-color: #5a4426; color: var(--bad); }
+.stage-lead { margin: 0 0 10px; font-size: 13px; color: var(--text); }
+.stage-body { display: grid; gap: 10px; }
+
+.facts { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 12.5px; color: #c3cddc; }
+.facts.tight { gap: 4px; }
+.facts li { overflow-wrap: anywhere; }
+.facts strong { color: var(--text); }
+
+.f-warn { margin: 0; font-size: 12px; color: var(--bad); border-left: 2px solid #5a4426; padding-left: 10px; overflow-wrap: anywhere; }
+.f-danger { color: var(--bad); }
+
+/* 段内小链条（第②段） */
+.f-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.f-node {
+  font-size: 12px; padding: 4px 10px; border-radius: 6px;
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--text);
+}
+.f-sep { color: var(--muted); font-size: 12px; }
+
+/* 竖向连接箭头（纯 CSS） */
+.arrow { position: relative; height: 30px; margin: 2px auto; width: 100%; }
+.arrow::before {
+  content: ""; position: absolute; left: 50%; top: 0; bottom: 8px; width: 2px;
+  transform: translateX(-50%); background: #2f5c48;
+}
+.arrow::after {
+  content: ""; position: absolute; left: 50%; bottom: 0; transform: translateX(-50%);
+  border-left: 5px solid transparent; border-right: 5px solid transparent;
+  border-top: 7px solid var(--ok);
+}
+.arrow.ask::before { background: #2f5c48; opacity: .9; }
+.arrow.ask::after { border-top-color: var(--ask); }
+
+/* 问答路专属卡片：左边一条主色细线，表示"只有 ask 走到这里" */
+.ask-only { border-left: 3px solid #2f5c48; }
+.cond-frame { border-style: dashed; }
+
+/* 分岔两条泳道 */
+.f-split h2 { font-size: 13px; }
+.lanes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.lane { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; background: var(--panel-2); display: grid; gap: 8px; }
+.lane.stop { border-color: #5a4426; }
+.lane.go { border-color: #2f5c48; }
+.lane-h { margin: 0; font-size: 13px; color: var(--text); }
+.lane.stop .lane-h { color: var(--bad); }
+.lane.go .lane-h { color: var(--ok); }
+.lane-end {
+  margin: 0; font-size: 11.5px; color: var(--muted);
+  border-top: 1px dashed var(--line); padding-top: 8px;
+}
+
+/* 五层判定 */
+.gates { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.gate { border: 1px solid var(--line); border-radius: 8px; padding: 11px 13px; background: var(--panel-2); }
+.gate-h { margin: 0 0 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gate-no {
+  width: 20px; height: 20px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--panel); border: 1px solid var(--line); color: var(--muted); font-size: 11px;
+}
+.gate-name { font-size: 13.5px; color: var(--text); font-weight: 600; }
+.gate-b { margin: 0; font-size: 12.5px; color: #c3cddc; line-height: 1.75; overflow-wrap: anywhere; }
+
+/* 输出分流 */
+.f-outcomes { display: grid; gap: 8px; border-top: 1px dashed var(--line); padding-top: 12px; }
+.f-out { margin: 0; font-size: 12.5px; color: var(--muted); }
+
+/* 刻意不显示的数值 */
+.omit-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 7px; }
+.omit-list li {
+  font-size: 11.5px; color: var(--muted); background: var(--panel-2);
+  border: 1px dashed var(--line); border-radius: 6px; padding: 4px 10px;
+}
+.f-src .facts { color: var(--muted); }
+
+footer.f-foot { margin-top: 6px; }
+
+@media (max-width: 860px) {
+  .lanes { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  main.flow { padding: 0 14px; }
+  .stage h2 { font-size: 14px; }
+  .arrow { height: 24px; }
+}

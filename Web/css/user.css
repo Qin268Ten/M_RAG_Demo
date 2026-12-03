@@ -1,0 +1,200 @@
+/*
+  区域 A · 普通用户页样式（与 css/app.css 完全分开：两个受众的排版混写后，改工作台就会弄坏用户页）
+  标识名 | A: Web/css/user.css:选择器组 | 日期 | 类型 | 改动点
+  user.css:--utokens | A: Web/css/user.css::root | 2026-12-01 | 新增 | 浅色变量集（底 #f6f7f9 / 卡白 / 正文 #1f2630 / 次级 #5b6675 / 主色 #2f7d5d / 免责底 #fff7e6 边 #e2b76b）；与工作台深色主题刻意不同，让普通用户一眼看出这是「给人用的页面」
+  user.css:base | A: Web/css/user.css:body,.u-head | 2026-12-01 | 新增 | 系统字体栈（无外部字体）、16px/1.8 正文、单栏居中 max-width 760px；标题 20px，副标题一句话说明「只查原文，不生成回答」
+  user.css:form | A: Web/css/user.css:.u-form,.u-input,.u-btn | 2026-12-01 | 新增 | 输入框 44px 高、占满剩余宽度、focus 只换描边不加阴影；按钮主色实心、禁用态降透明度并保持占位（不跳版）
+  user.css:hint | A: Web/css/user.css:.u-scope,.u-notice,.u-notice.pending/.warn | 2026-12-01 | 新增 | 轻提示与状态行：14px 次级灰、pending 用主色、warn 用中性深灰（**刻意不用红色**，用户页没有「错误」概念）
+  user.css:hits | A: Web/css/user.css:.u-hits,.u-hit,.u-hit-text,.u-hit-meta,.u-pid,.u-src | 2026-12-01 | 新增 | 段落卡片：白底描边圆角、正文 15px/1.85、white-space:pre-wrap + overflow-wrap:anywhere 原样换行（不 line-clamp、不 ellipsis、不截断）；meta 行 12px 灰、pid 用等宽字体
+  user.css:hits | A: Web/css/user.css:.u-hits,.u-hit | 2026-12-01 | 修改 | 契约 v0.4.0 后服务端默认 k 由 10 变 20，用户页不传 k ⇒ 一次渲染 **20 段**，本组选择器是压力面。样式**一行未改**：`.u-hits` 是 `display:grid; gap:12px` 的自然流列表，没有 `max-height`/`overflow`/`grid-template-columns`，20 段只让页面纵向变长、不会撑破横向或叠压；刻意**不加**「超过 N 条折叠」——那是把内容藏起来，与硬要求第 4 条（不截断）同源。实测见 Web/TRACE.md 第 5.6 节
+  user.css:disclaimer | A: Web/css/user.css:.u-disclaimer | 2026-12-01 | 新增 | 免责句做成醒目浅黄框（比工作台的浅灰小字更强调），静态常驻结果列表之后
+  user.css:qa | A: Web/css/user.css:.u-examples/.u-example/.u-emergency/.u-answer/.u-caveat/.u-sources/.u-tags/.u-tag/.u-source-detail | 2026-12-03 | 新增 | 任务 A-6 问答化新增五组：示例问句胶囊（只填不提交）、**急症置顶条（2px 实线红边 + 16px 粗体，量级刻意高于浅黄免责句——任务 §4.6 硬要求）**、回答主体（左侧 4px 主色条，拒答时正文转次级灰、不改字）、低相关降级提示（虚线浅黄，比急症弱一档）、来源小标签（等宽字体、选中态填主色）。**只加了两枚急症变量，:root 原有 9 枚配色一枚未改、字号栅格未改、无动画库**；正文样式复用已有 .u-hit/.u-hit-text/.u-hit-meta（点开后的原文卡片与旧列表同构），旧的 .u-hits 一行保留未删以免整段样式重排
+  user.css:cite-src | A: Web/css/user.css:.u-cite/.u-src-toggle/.u-src-list/.u-src-row/.u-src-full | 2026-12-03 | 新增 | 任务 A-8 两组新样式：答案里的**上标引用角标**（可点的主色小胶囊 / 越界编号降级成不可点的灰胶囊）与来源区**两级折叠**（整块一行开关 + 每条一行「序号 + pid + 摘取」+ 就地展开全文）。**零新增颜色值**（全用 :root 已有变量），急症条量级仍最高
+    user.css:foot | A: Web/css/user.css:.u-foot,.u-link | 2026-12-01 | 新增 | 页脚一行说明 + 不起眼的「内部工作台」链接（12px、次级灰、hover 才变主色）
+*/
+:root {
+  --ubg: #f6f7f9;
+  --ucard: #ffffff;
+  --uline: #e3e7ec;
+  --utext: #1f2630;
+  --umuted: #5b6675;
+  --uprimary: #2f7d5d;
+  --uprimary-dark: #256349;
+  --uwarn-bg: #fff7e6;
+  --uwarn-line: #e2b76b;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font: 16px/1.8 -apple-system, "Segoe UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  background: var(--ubg);
+  color: var(--utext);
+}
+
+.u-head {
+  max-width: 760px; margin: 0 auto; padding: 40px 20px 8px;
+}
+.u-head h1 { font-size: 20px; margin: 0 0 6px; font-weight: 600; letter-spacing: .2px; }
+.u-sub { margin: 0; font-size: 14px; color: var(--umuted); }
+
+.u-main {
+  max-width: 760px; margin: 0 auto; padding: 16px 20px 32px;
+  display: grid; gap: 14px;
+}
+
+.u-form { display: flex; gap: 10px; align-items: stretch; }
+.u-input {
+  flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 14px;
+  font: inherit; color: var(--utext);
+  background: var(--ucard); border: 1px solid var(--uline); border-radius: 10px;
+}
+.u-input:focus { outline: none; border-color: var(--uprimary); }
+.u-input:disabled { opacity: .6; }
+.u-input::placeholder { color: #9aa5b1; }
+
+.u-btn {
+  flex: 0 0 auto; height: 44px; padding: 0 22px;
+  font: inherit; font-size: 15px; color: #fff;
+  background: var(--uprimary); border: 1px solid var(--uprimary); border-radius: 10px;
+  cursor: pointer;
+}
+.u-btn:hover:not(:disabled) { background: var(--uprimary-dark); border-color: var(--uprimary-dark); }
+.u-btn:disabled { opacity: .6; cursor: default; }
+
+.u-scope { margin: 0; font-size: 14px; color: var(--umuted); }
+
+.u-notice { margin: 0; min-height: 24px; font-size: 14px; color: var(--umuted); }
+.u-notice.pending { color: var(--uprimary); }
+.u-notice.warn { color: #8a5a1f; }
+
+.u-hits { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.u-hit {
+  background: var(--ucard); border: 1px solid var(--uline); border-radius: 12px;
+  padding: 16px 18px;
+}
+.u-hit-text {
+  margin: 0; font-size: 15px; line-height: 1.85; color: var(--utext);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.u-hit-meta {
+  margin: 10px 0 0; font-size: 12px; color: var(--umuted);
+  display: flex; flex-wrap: wrap; gap: 14px;
+}
+.u-pid { font-family: ui-monospace, Consolas, monospace; }
+.u-src { font-family: ui-monospace, Consolas, monospace; }
+
+.u-disclaimer {
+  margin: 8px 0 0; padding: 12px 14px;
+  font-size: 13px; line-height: 1.7; color: #7a5a20;
+  background: var(--uwarn-bg); border: 1px solid var(--uwarn-line); border-radius: 10px;
+}
+
+/* 任务 A-6（2026-12-03）新增：问答化后的四个区块。配色体系、字号、栅格一律沿用上面已有的 :root 变量与 760px 单栏，
+   只新增两个急症专用变量（量级必须高于免责句，AGENTS 5.4 表第 8 条与任务 §4.6）。
+   旧的 .u-hits（直列列表容器）本轮刻意保留不删：.u-hit/.u-hit-text/.u-hit-meta/.u-pid/.u-src 全部被"点开后的原文卡片"复用，
+   动它们等于重排整段样式；死掉只有 .u-hits 一行。 */
+:root { --uemerg-bg: #fdeeec; --uemerg-line: #c8402f; }
+
+.u-examples { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 0; }
+.u-ex-label { font-size: 13px; color: var(--umuted); }
+.u-example {
+  font: inherit; font-size: 13px; color: var(--umuted);
+  background: var(--ucard); border: 1px solid var(--uline); border-radius: 999px;
+  padding: 5px 12px; cursor: pointer;
+}
+.u-example:hover { color: var(--uprimary); border-color: var(--uprimary); }
+
+.u-emergency {
+  padding: 14px 16px; border-radius: 12px;
+  background: var(--uemerg-bg); border: 2px solid var(--uemerg-line);
+}
+.u-em-title { margin: 0; font-size: 16px; font-weight: 700; color: var(--uemerg-line); }
+.u-em-body { margin: 6px 0 0; font-size: 15px; line-height: 1.75; color: #8a2a1c; }
+.u-em-terms { margin: 6px 0 0; font-size: 12px; color: #8a2a1c; }
+
+.u-answer { background: var(--ucard); border: 1px solid var(--uline); border-left: 4px solid var(--uprimary); border-radius: 12px; padding: 18px 20px; }
+.u-answer-text { margin: 0; font-size: 16px; line-height: 1.9; color: var(--utext); white-space: pre-wrap; overflow-wrap: anywhere; }
+.u-answer-text.refused { color: var(--umuted); }
+
+.u-caveat {
+  margin: 0; padding: 10px 14px; font-size: 13px; line-height: 1.7; color: #7a5a20;
+  background: var(--uwarn-bg); border: 1px dashed var(--uwarn-line); border-radius: 10px;
+}
+
+.u-sources { display: grid; gap: 10px; }
+.u-src-hint { margin: 0; font-size: 13px; color: var(--umuted); }
+.u-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.u-tag {
+  font: inherit; font-size: 13px; color: var(--umuted);
+  background: var(--ucard); border: 1px solid var(--uline); border-radius: 8px;
+  padding: 5px 11px; cursor: pointer;
+  font-family: ui-monospace, Consolas, monospace;
+}
+.u-tag:hover { color: var(--uprimary); border-color: var(--uprimary); }
+.u-tag.on { color: #fff; background: var(--uprimary); border-color: var(--uprimary); }
+.u-source-detail { display: grid; gap: 10px; }
+
+/* 任务 A-8（2026-12-03）追加：答案里的引用角标 + 来源区两级折叠。
+   配色一律复用上面 :root 已有的变量（--uprimary / --umuted / --uline / --ucard），**没有新增任何颜色值**；
+   量级关系刻意保持：急症条仍是 2px 红边（最高）→ 角标是小号主色胶囊 → 免责句浅黄框，角标绝不越过急症条。
+   .u-tag / .u-hits / .u-source-detail 三组随 A-8 变成死码但**一行未删**（与 A-6 保留 .u-hits 同一个理由：动它们等于重排整段样式）。 */
+.u-src-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
+  font: inherit; font-size: 13px; color: var(--umuted); text-align: left; cursor: pointer;
+  background: var(--ucard); border: 1px solid var(--uline); border-radius: 10px; padding: 9px 13px;
+}
+.u-src-toggle:hover { color: var(--uprimary); border-color: var(--uprimary); }
+.u-src-toggle-text { overflow-wrap: anywhere; }
+.u-src-caret { flex: 0 0 auto; font-size: 12px; color: var(--uprimary); }
+.u-src-note { margin: 0; padding: 0 2px; font-size: 12px; line-height: 1.7; color: var(--umuted); }
+.u-src-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+/* A-8 实测抓到的坑（浏览器量出来才发现）：作者样式里的 display:grid 优先级**压过** UA 的 [hidden]{display:none}，
+   于是 `hidden=true` 根本不生效——15 行全文全部展开、来源区 2,844 px、页面从 858 px 涨到 3,534 px。
+   下面这条把三个带 display 的新容器显式按 hidden 关掉，是本次折叠能成立的前提。**凡是给 [hidden] 元素写 display 的规则，都必须配一条 [hidden] 覆盖**。 */
+.u-src-list[hidden], .u-src-full[hidden], .u-src-note[hidden] { display: none; }
+.u-src-item { background: var(--ucard); border: 1px solid var(--uline); border-radius: 10px; overflow: hidden; }
+.u-src-row {
+  display: flex; align-items: baseline; gap: 10px; width: 100%; min-width: 0;
+  font: inherit; font-size: 13px; color: var(--utext); text-align: left; cursor: pointer;
+  background: transparent; border: 0; padding: 8px 12px;
+}
+.u-src-row:hover { background: #f2f5f8; }
+.u-src-row.on { background: #eef4f1; }
+.u-src-no { flex: 0 0 auto; min-width: 20px; text-align: right; font-size: 12px; font-weight: 600; color: var(--uprimary); font-family: ui-monospace, Consolas, monospace; }
+.u-src-pid { flex: 0 0 auto; font-size: 12px; color: var(--umuted); font-family: ui-monospace, Consolas, monospace; }
+.u-src-snip { flex: 1 1 auto; min-width: 0; color: #42505f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.u-src-full { display: grid; gap: 8px; border-top: 1px dashed var(--uline); padding: 10px 12px; }
+.u-src-flash { border-color: var(--uprimary); }
+.u-cite {
+  display: inline-block; vertical-align: super; margin: 0 1px; padding: 1px 5px;
+  font-size: 11px; line-height: 1.25; font-family: ui-monospace, Consolas, monospace;
+  color: var(--uprimary); background: #eef4f1; border: 1px solid #cfe3d9; border-radius: 6px; cursor: pointer;
+}
+.u-cite:hover { color: #fff; background: var(--uprimary); border-color: var(--uprimary); }
+.u-cite.dead { color: var(--umuted); background: #f2f4f7; border-color: var(--uline); cursor: default; }
+.u-cite.dead:hover { color: var(--umuted); background: #f2f4f7; border-color: var(--uline); }
+
+.u-foot {
+  max-width: 760px; margin: 0 auto; padding: 8px 20px 40px;
+  display: flex; justify-content: space-between; align-items: center; gap: 16px;
+  font-size: 12px; color: var(--umuted);
+}
+.u-link { color: var(--umuted); text-decoration: none; border-bottom: 1px solid transparent; }
+.u-link:hover { color: var(--uprimary); border-bottom-color: var(--uprimary); }
+
+@media (max-width: 640px) {
+  .u-head { padding-top: 28px; }
+  .u-form { flex-wrap: wrap; }
+  .u-btn { flex: 1 1 100%; }
+  /* A-6 追加：窄屏只收紧内边距，不隐藏任何内容（急症条与答案在窄屏一样要完整读到） */
+  .u-emergency { padding: 12px 14px; }
+  .u-answer { padding: 14px 16px; }
+  .u-tag { font-size: 12px; padding: 5px 9px; }
+  /* A-8 追加：窄屏同样只收紧内边距与字号，不隐藏任何内容；摘取行靠 text-overflow 保证一行不撑破，全文展开区照样可读 */
+  .u-src-toggle { padding: 8px 11px; }
+  .u-src-row { padding: 7px 10px; gap: 8px; }
+  .u-src-full { padding: 9px 10px; }
+  .u-cite { font-size: 10px; padding: 1px 4px; }
+}

@@ -1,0 +1,158 @@
+/*
+  区域 A 样式留痕（格式与追加规则见 Web/TRACE.md，旧行不删）
+  标识名 | A: Web/css/app.css:选择器组 | 日期 | 类型 | 改动点
+  app.css:--tokens | A: Web/css/app.css::root | 2026-11-30 | 新增 | 深色变量集（bg/panel/panel-2/line/text/muted/ok=#3fb37f/bad=#d9822b），全站唯一取色入口
+  app.css:shell | A: Web/css/app.css:body,.topbar,.brand,.dot,.meta,button | 2026-11-30 | 新增 | 页面骨架：顶栏两端对齐 + 状态灯三态（灰/ok 绿带光晕/bad 橙）+ 按钮禁用态
+  app.css:cards | A: Web/css/app.css:main,.card,.hint | 2026-11-30 | 新增 | 主区单列网格（max-width 980px，gap 16px），卡片描边圆角，h2 作小标题
+  app.css:table | A: Web/css/app.css:table.layers,td.empty | 2026-11-30 | 新增 | 四层状态表：行分隔线、表头 11px 灰字、空态占位行用 .empty
+  app.css:chips | A: Web/css/app.css:.badge,ul.models,.tag | 2026-11-30 | 新增 | OK/PENDING 徽标（半透明底 + 同色字）与模型胶囊（.on 描边高亮，.tag 标 embed/llm）
+  app.css:aside | A: Web/css/app.css:.grid,.issues,footer | 2026-11-30 | 新增 | 四格摘要栅格（窄屏 ≤720px 降两列）、issues 列表、footer 边界声明行
+  app.css:search-form | A: Web/css/app.css:.search-form,input,select,.field | 2026-12-01 | 新增 | 检索条：input 占满剩余宽度 + k 下拉 + dedup 勾选 + 提交按钮；控件沿用 --panel-2/--line 描边，禁用态靠 opacity 不发虚
+  app.css:notices | A: Web/css/app.css:.notice,.notice.ok/.warn/.err | 2026-12-01 | 新增 | 面板提示条三态：ok=绿底、warn=中性灰（**ok=false 走这里，不标红**）、err=橙底（只给非 2xx 与超时）
+  app.css:hits | A: Web/css/app.css:.hits,.hit,.hit-meta,.hit-text | 2026-12-01 | 新增 | 命中列表：meta 行（排名/pid/相关度/字数/来源）小字灰、正文独立行 white-space:pre-wrap 原样换行——不 line-clamp、不 ellipsis、不截断语料
+  app.css:progress | A: Web/css/app.css:.spinner,.progress,.row | 2026-12-01 | 新增 | 重建进度态：CSS 圆环 spinner（纯 border 动画，无图片无外部资源）+ 已耗时计时；.row 用于按钮与进度并排
+  app.css:danger | A: Web/css/app.css:button.danger,.stat,.disclaimer | 2026-12-01 | 新增 | 破坏性按钮描边橙（视觉上区别于「重新检测」）、摘要小胶囊 .stat、免责文案 .disclaimer（固定浅灰小字，不与 .issue 的橙色混用）
+  app.css:page-link | A: Web/css/app.css:.page-link | 2026-12-01 | 修改 | 任务 d 为页脚新入口补的唯一一条样式：普通用户页链接沿用 --muted、hover 才变主色，不起眼；用户页自身的排版全在 css/user.css，这里不混写
+*/
+:root {
+  --bg: #0e1116;
+  --panel: #151a22;
+  --panel-2: #1b222c;
+  --line: #242c38;
+  --text: #dfe5ee;
+  --muted: #8b98ab;
+  --ok: #3fb37f;
+  --bad: #d9822b;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font: 14px/1.65 -apple-system, "Segoe UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: #b9c6d8; }
+
+.topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 16px 28px; border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand h1 { font-size: 16px; margin: 0; font-weight: 600; letter-spacing: .3px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: #4a5768; display: inline-block; }
+.dot.ok { background: var(--ok); box-shadow: 0 0 0 3px rgba(63, 179, 127, .15); }
+.dot.bad { background: var(--bad); }
+
+.meta { display: flex; align-items: center; gap: 14px; color: var(--muted); font-size: 12px; }
+button {
+  background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+  padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 13px;
+}
+button:hover { border-color: #3a475a; }
+button:disabled { opacity: .5; cursor: default; }
+
+main { max-width: 980px; margin: 24px auto; padding: 0 20px; display: grid; gap: 16px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+.card h2 { font-size: 13px; margin: 0 0 10px; font-weight: 600; color: var(--muted); letter-spacing: .8px; }
+.hint { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
+
+table.layers { width: 100%; border-collapse: collapse; }
+table.layers th {
+  text-align: left; font-size: 11px; color: var(--muted); font-weight: 500;
+  padding-bottom: 6px; border-bottom: 1px solid var(--line);
+}
+table.layers td { padding: 9px 0; border-bottom: 1px solid #1c2230; }
+table.layers tr:last-child td { border-bottom: none; }
+td.empty { color: var(--muted); }
+
+.badge { font-size: 11px; padding: 2px 8px; border-radius: 20px; letter-spacing: .5px; }
+.badge.ok { background: rgba(63, 179, 127, .14); color: var(--ok); }
+.badge.bad { background: rgba(217, 130, 43, .14); color: var(--bad); }
+
+.grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.grid label { display: block; font-size: 11px; color: var(--muted); }
+.grid .val { font-size: 13px; margin-top: 2px; }
+
+ul.models { list-style: none; padding: 0; margin: 14px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
+ul.models li {
+  font-size: 12px; padding: 4px 10px; border-radius: 6px;
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--muted);
+}
+ul.models li.on { border-color: #2f5c48; color: var(--text); }
+.tag { font-size: 10px; color: var(--ok); margin-left: 4px; }
+
+.issues { margin-top: 10px; }
+.issue { font-size: 12px; color: var(--bad); padding: 3px 0; }
+.issue.ok { color: var(--muted); }
+
+footer {
+  max-width: 980px; margin: 0 auto 30px; padding: 0 20px;
+  display: flex; justify-content: space-between; color: #5d6a7d; font-size: 11px;
+}
+
+.page-link a { color: var(--muted); text-decoration: none; border-bottom: 1px solid transparent; }
+.page-link a:hover { color: var(--ok); border-bottom-color: var(--ok); }
+
+/* ---- 检索面板（js/search.js 填充，样式集中在这里，HTML 不写内联样式） ---- */
+.search-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-bottom: 12px; }
+.search-form input[type=text] {
+  flex: 1 1 260px; min-width: 0;
+  background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+  padding: 7px 12px; border-radius: 6px; font-size: 13px; font-family: inherit;
+}
+.search-form input[type=text]:focus { outline: none; border-color: #3a475a; }
+.search-form input[type=text]:disabled { opacity: .5; }
+.field { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.field select {
+  background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+  padding: 6px 8px; border-radius: 6px; font-size: 13px; font-family: inherit;
+}
+.field select:disabled { opacity: .5; }
+.field.check { cursor: pointer; user-select: none; }
+.field.check input { accent-color: var(--ok); margin: 0; }
+
+.summary { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; min-height: 20px; }
+.stat {
+  font-size: 11px; padding: 3px 9px; border-radius: 6px; letter-spacing: .3px;
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--muted);
+}
+.stat.ok { border-color: #2f5c48; color: var(--ok); }
+.stat.warn { border-color: #5a4426; color: var(--bad); }
+
+.notice { font-size: 12px; padding: 7px 11px; border-radius: 6px; margin: 8px 0; border: 1px solid transparent; }
+.notice:empty { display: none; }
+.notice.ok { background: rgba(63, 179, 127, .10); border-color: #2f5c48; color: var(--ok); }
+.notice.warn { background: var(--panel-2); border-color: var(--line); color: var(--muted); }
+.notice.err { background: rgba(217, 130, 43, .10); border-color: #5a4426; color: var(--bad); }
+
+ol.hits { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.hit { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.hit-meta { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--muted); margin-bottom: 6px; }
+.hit-meta .rank { color: var(--text); font-weight: 600; }
+.hit-meta .src { font-family: ui-monospace, Consolas, monospace; }
+.hit-text { font-size: 13px; color: var(--text); white-space: pre-wrap; word-break: break-word; }
+
+.disclaimer { font-size: 11px; color: var(--muted); margin: 14px 0 0; padding-top: 10px; border-top: 1px dashed var(--line); }
+
+/* ---- 索引重建面板 ---- */
+.row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+button.danger { border-color: #5a4426; color: var(--bad); }
+button.danger:hover:not(:disabled) { border-color: var(--bad); }
+.progress { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.progress[hidden] { display: none; }
+.spinner {
+  width: 13px; height: 13px; border-radius: 50%; display: inline-block;
+  border: 2px solid var(--line); border-top-color: var(--ok);
+  animation: spin .9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.pending-text { font-size: 12px; color: var(--muted); }
+
+@media (max-width: 720px) {
+  .grid { grid-template-columns: repeat(2, 1fr); }
+  .search-form input[type=text] { flex-basis: 100%; }
+}
