@@ -63,12 +63,14 @@ $env:RAG_DEMO_COLLECTION="medical_10k"; python Flask/app.py     # PowerShell（b
 ```
 
 包是 `dist/medical_demo_10k.tar.gz`，**49.93 MiB、1 万条 × 1024 维、cosine、`ef_search=400`**，
-装完 `health` 就是 `built=true`、`search` 有真命中、`answer` 能出带依据段落的答案（本机实测 4.7 s／10.4 s）。
+装完 `health` 就是 `built=true`、`search` 有真命中（本机实测 4.7 s、`collection_count=10000`、top1 pid 1254）。
+**作答要分两种条件说**：配了重排权重时 `answer` 能出带依据段落编号的答案（实测 10.4 s）；
+**只 clone、不放权重时同一题会拒答**——我拿一份干净的 clone（`runtime/` 不存在、`rerank.available()=False`）
+实测过：`refused=true / refuse_reason=unsupported_by_evidence / usage.p1=None / rerank_mode="cos"`、5.7 s，
+页面显示「语料中未找到相关内容」。这不是 bug：`p1` 闸与 RRF 注入增益都由重排分算出来，缺权重就整层没有，
+退回"余弦前 15 段"后第 ④ 层支撑校验更容易判 UNSUPPORTED（`issues` 里这条降级原因写得很全）。
 ⚠ **但它只有 1 万候选，本仓库对外的检索指标与拒答阈值全都是绑 96 万库标定的**——在这份库上看到的
 拒/答行为只说明链路通，不代表指标；`build.json` 里 `partial=true` 也是真话。细节与许可说明见 `dist/DEMO_PACK.md`。
-⚠ **只装包、不配下面那份 570 MB 重排权重，第一次问很可能直接得到「语料中未找到相关内容」**：
-实测（干净 clone、无权重）`answer` 走 `refuse_reason=unsupported_by_evidence`、`usage.p1=None`、
-`rerank_mode="cos"`，7.7 秒——同一句话在有权重的机器上是正常作答的。原因与完整 `issues` 文本在 `dist/DEMO_PACK.md`。
 
 **② 自己建 96 万全量库（约 5 小时，唯一能复现对外数字的路）**
 

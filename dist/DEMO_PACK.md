@@ -64,7 +64,7 @@ Chroma 的集合里**同时存了向量与原文**——`RAG/vectorstore.py:163`
 
 ```
 search  ok=true  counts={n_results:5, collection_count:10000}        2.9 s
-answer  ok=true refused=true reason=unsupported_by_evidence          7.7 s
+answer  ok=true refused=true reason=unsupported_by_evidence          5.7 s（重跑一发 7.7 s）
         usage.p1=None  usage.rr_logit_max=None  rerank_mode="cos"
         issues: "重排未生效（权重缺失 …），本次注入退回「余弦前 15 段」＝C-5 口径；p1 …"
                 "支撑校验判 UNSUPPORTED：草稿里有说法在【参考段落】里找不到依据，改口为固定话术"
@@ -75,6 +75,17 @@ answer  ok=true refused=true reason=unsupported_by_evidence          7.7 s
 此时第 ④ 层支撑校验更容易判 UNSUPPORTED（同一句「糖尿病有什么症状」在这台有权重的机器上是正常作答的）。
 **所以要让演示包出答案，请连 570 MB 权重一起自备**（获取方式见 README「自备清单」）；
 只想要"看代码怎么写的"，那这份拒答本身就是可读的行为——`issues` 里把降级原因写全了。
+
+## 忘了带 collection 会怎样
+
+演示包里的 collection 名是 `medical_10k`，而代码默认值是 96 万库的 `medical_full`。不带 `RAG_DEMO_COLLECTION` 起服务直接问，得到的是一条写得很清楚的失败（我实测原话）：
+
+```
+data/index 里没有 collection 'medical_full'（现存 ['medical_10k']）
+检索没有返回任何段落，未调用生成模型（collection=medical_full，built=True）
+```
+
+所以 `health` 会显示 `built=true` 但问什么都不答——不是库坏了，是没指到集合。将来若要做成"库里只有一个集合就自动对齐"，属区域 C 的判据改动，得先拍板。
 
 ## 这个包是怎么做出来的（可复现）
 
