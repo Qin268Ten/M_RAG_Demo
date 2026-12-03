@@ -1405,3 +1405,37 @@ git -c http.curloptResolve=github.com:443:57.155.223.240 push -u origin main
 `git cat-file blob` 的 SHA256 与磁盘、与 `tools/restore_index.py:PACK_SHA256` **三方逐字相同**
 ⇒ `.gitattributes` 的 `binary` 声明生效，Git 没碰过换行；我又把 git 对象里的那份重抽到空目录跑了一遍
 `tools/restore_index.py`，解压与校验都过。工作树干净，五个 commit 随时可推。
+
+## 2026-12-03 17:5x ｜ 仓库转 public（上线完成）＋ C 盘 +10 GB 归因（只读扫描，未清理）
+
+### 可见性
+
+按用户「修改完成后…」的指示，用他 GCM 里已有的凭据调 API 把 `Qin268Ten/M_RAG_Demo` 从 private 改成 public：
+`PATCH /repos/... {"private": false}` → **HTTP 200**，回包 `private=False / visibility=public`；
+复验三条匿名请求：`api.github.com/repos/...` → **200**、网页 `github.com/Qin268Ten/M_RAG_Demo` → **200**、
+git 端点 `…/info/refs?service=git-upload-pack` 返回 **`001e# service=git-upload-pack`**（真 smart-HTTP 协议头，
+不再是 `Repository not found.`）。远端 `refs/heads/main` ＝ 本地 HEAD `14f7517`，8 个 commit，工作树干净。
+**没打 tag**（他的口径是不打）。`raw.githubusercontent.com` 这一路仍然连不通（`curl` 退出码 56），
+但那是本机对外链路的波动，与仓库状态无关——`git clone` 走的是已验证可用的 `github.com` 那条。
+
+⚠ 顺带把我上一轮的错判钉死在这里：**"远端仓库不存在"是错的**。仓库 13:47 就建好了，只是私有；
+未认证访问私有仓库时 GitHub 同样回 404／`Repository not found.`，所以**匿名 404 分不清"没建"与"私有"**。
+真判据是带凭据 200。以后要说"远端没建"，必须先证明凭据已生效。
+
+### C 盘为什么多了约 10 GB（全部实测，逐项带 mtime）
+
+`C:` 现在 **已用 243 GB／剩 18 GB**；12-01 记的是剩 28 GB ⇒ 少了约 10 GB，与他看到的一致。排名：
+
+| 项 | 实测 | 判据 |
+|---|---|---|
+| **`C:\pagefile.sys`** | **20.34 GB**，mtime 今天 13:21 | WMI：`AllocatedBaseSize=20,830 MB`、`PeakUsage=14,002 MB`、当前 3,028 MB；`AutomaticManagedPagefile=True`、`Win32_PageFileSetting` 无显式行＝全自动。这两天我们同时开过两个 4.3 GB 的 Chroma 进程并按 96 万库跑评测，物理内存一度只剩 2.0～2.4 GB ⇒ 提交量逼页面文件扩张。**这是主因，且 Windows 一般要重启才缩回去** |
+| `hiberfil.sys` / `swapfile.sys` | 6.28 GB / 16 MB | mtime 今天 07:40＝开机写的，属正常存在，不是本轮增量 |
+| NVIDIA 着色器缓存 | `AppData\Local\NVIDIA\DXCache\206ea9383e54cb31.nvph` **4.00 GB** ＋两个 0.25 GB | mtime **12-02 12:01**（12-02 那次已记过一笔，当时整个 C 剩 19 GB） |
+| `AppData\Local\Temp` | mtime≥12-01 的 **5.03 GB／969 个文件**；**今天新增 0 个** | 大头是 12-02 10:15 前后的 VS 扩展缓存（Azure Functions／IntelliCode／Copilot vsix＋dotnet sdk msi） |
+| **Ollama 在 C 上的残留** | `AppData\Local\Ollama` **2.55 GB** ＋ `Roaming\ollama app.exe` 0.31 GB | 里面是 `updates_v2\0x8DF4CCA0EF0BB19\OllamaSetup.exe` **1.82 GB**（11-30 装托盘的安装包没清）＋ `server-2.log` **0.64 GB** 等日志。**这条违反 AGENTS 第 6 节"缓存/临时文件不落 C 盘"，是我 12-01 那轮的漏项**：当时只核了模型库在 `D:\Ollama\models`、`$USERPROFILE\.ollama` 为空，没核桌面 App 自身的更新缓存与日志目录 |
+| 回收站 | 1 MB | 排除 |
+
+**本轮发布工作自己在 C 上写得很少**（这点专门核过）：`.qoder-cn` 合计 1.32 GB（logs 465／bin 374／projects 200／plugins 188 MB，其中今天的会话 jsonl 34 MB、run 日志 37 MB）＋ `.qodersec\bin\qoderclicn.exe` 0.21 GB（16:30，工具自己拉的二进制）。git 仓库、49.93 MiB 演示包、`runtime/` 权重、评测产物、临时脚本**全在 D 盘**，第 6 节与 `RAG_DEMO_*` 的落盘口径没被破坏。
+
+**我没有清理任何东西**——删 C 盘文件属系统变更、部分要管理员权限，按第 10.2 条等用户点名。可回退的处理选项已按"能拿回多少／代价"给他四条。
+
