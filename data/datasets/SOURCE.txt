@@ -1,0 +1,64 @@
+Multi-CPR 数据集出处与实测记录
+落笔：总汇报者对话 5e024a9a，2026-11-30
+本目录规矩见 AGENTS.md 第 5.3 节「data/datasets/ 的四条规矩」：代码只读、不参与 ingest、不得删除。
+
+=== 来源 ===
+平台：阿里云天池 数据集编号 132745
+页面：https://tianchi.aliyun.com/dataset/132745
+页面标注：Multi-CPR.zip 239.18 MB，上传日期 2022-06-17，出品方＝阿里巴巴智能引擎事业部
+论文：Multi-CPR: A Multi Domain Chinese Dataset for Passage Retrieval, SIGIR 2022, arXiv:2203.03367
+本地 README：data/datasets/Multi-CPR/Multi-CPR/README.md（含数据格式表与 DPR/rerank 基线指标）
+放置方式：用户手动下载并解压（2026-11-30 17:16）；zip 原件未保留，恢复路径＝重新登录天池下载
+落盘实测大小：data/datasets/ = 511 MB
+
+目录布局：
+  Multi-CPR/Multi-CPR/README.md
+  Multi-CPR/Multi-CPR/data/{ecom,medical,video}/   ← 语料与评测集在这里
+  Multi-CPR/Multi-CPR/retrieval/                  ← BERT-DPR 训练代码（tevatron 改）
+  Multi-CPR/Multi-CPR/rerank/                     ← reranker 训练代码
+  注意：retrieval/rerank 里的 .py/.sh 不是语料，绝不能被 ingest 扫到。
+
+=== 实测（本对话 python 逐行扫描所得，不是页面转述）===
+每域五个文件，格式统一：
+  corpus.tsv     = pid <TAB> passage_content，恰好 2 列，无表头行
+  train.query.txt= qid <TAB> query_content，约 100,000 行（medical 实测 99,999）
+  dev.query.txt  = qid <TAB> query_content，1,000 行
+  qrels.train.tsv= qid <TAB> 0 <TAB> pid <TAB> 1，约 100,000 行
+  qrels.dev.tsv  = qid <TAB> 0 <TAB> pid <TAB> 1，1,000 行
+编码：三个域的 corpus.tsv 全部 UTF-8、无 BOM、逐行严格解码 0 失败行。
+
+| 域       | corpus.tsv 大小 | 行数(pid)  | passage 字数 中位 / p95 / max |
+|----------|----------------|-----------|-------------------------------|
+| medical  | 335 MB         | 960,526   | 103 / 277 / 512               |
+| ecom     | 90 MB          | 1,002,822 | 31 / 50 / 154                 |
+| video    | 72 MB          | 1,000,000 | 24 / 45 / 19,725              |
+
+三条由此产生的结论：
+1. README 表格里的 "corpus.tsv 1002822" 是 **ecom 域**的行数，不是医疗域；医疗实际 960,526。别再拿 README 那个数当全量。
+2. medical 的 max=512 说明数据集侧已把 passage 截到 512 字，**可能截在句中**；入库时按原样存，不要二次截断，也不要在截断处补省略号（会污染 embedding）。
+3. video 有一条 19,725 字的超长行（字幕堆叠），若启用 video 域必须先限长，否则单条 embedding 会被 bge-m3 静默截断且 chunk 元数据的 char_end 会很难看。
+
+=== medical 域脏数据专项实测（2026-11-30，逐行扫描 960,526 行）===
+pid 全唯一＝960,526（无重复 pid）；全部行恰好 2 列＝非 2 列行数 0 → 反证**没有嵌入换行**，行式读取安全，不必引入 CSV 解析库。
+空文本行＝0；长度 <5 字的行＝0。
+含 HTML 标签 / HTML 实体 / http(s) 链接 / 4 个以上连续空白 = **52,995 行（5.52%）**
+文本内已带 U+FFFD 替换符 = 87 行（上游就丢了字，不可还原）
+含 emoji（码点 > U+1F000）= 316 行
+文本完全重复（pid 不同、内容相同）= 165 行
+含控制字符（<0x20 且非 TAB）= 0 行
+pid 数值范围 = 1 ～ 30,001,000，而总行数只有 96 万 → **pid 空间极稀疏**，不可当下标、不可推算 seq。
+qrels.dev.tsv 引用的 1,000 个 pid，**全部命中 corpus（miss=0）** → dev 集可直接用于检索评测；也正因如此，queries/qrels 绝不能入库。
+
+=== 与知识库的关系 ===
+入库入口仍然只有 data/raw/：要索引哪个域的语料，就从本目录**复制**一份（或裁剪后的子集）进 data/raw/，ingest 只扫 data/raw 一层。
+queries 与 qrels 属评测集，不入库——否则等于把标准答案放进检索语料，后续检索指标全部失真。
+领域方向已定（2026-11-30 用户拍板＝**medical 域**，ecom/video 不入库），口径与数据集已知问题清单见 AGENTS.md 第 5.4 节。
+
+=== 2026-12-01 补测：corpus.tsv 的 pid 分块结构（总汇报者逐行扫描）===
+medical/corpus.tsv 的前 1,000 行是 pid 30,000,001 ～ 30,001,000 的**独立高值块**，第 1,001 行起 pid 从 1 重新递增（1,2,3,…）。
+全量中 pid>=30,000,000 的行数＝1,000，与 qrels.dev.tsv 引用的 1,000 个 distinct pid **集合完全相同**（dev 金标里 pid<30,000,000 者为 0 个）。
+→ 这 1,000 行＝人工标注的 dev 金标段落，它们本来就是 corpus 的一部分（可入库），但**取样必须知道这一点**：
+  取"前 N 行"会让金标段占 N 分之 1000，在小候选集上跑 dev 得到的 recall 与论文 960,526 候选的口径不可比。
+→ 本次入库子集：data/raw/medical_passages_10k.tsv ＝ corpus.tsv 前 10,000 行**原样复制**（未清洗、未截断），
+  10,000 行 / 3,567,968 B / sha256 前 16 位 e179a22be7dbd1ef / 恰好 2 列 / UTF-8 无 BOM / 含 U+FFFD 的行 0 / 字数中位 101、max 512。
+  由总汇报者 2026-12-01 09:15 复制，区域 C 的代码不写 data/raw/（5.3：该目录属用户资产）。

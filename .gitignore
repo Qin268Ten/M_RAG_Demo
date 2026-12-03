@@ -1,0 +1,41 @@
+__pycache__/
+*.pyc
+.DS_Store
+
+# 索引与元数据均可再生，不入库
+data/index/*
+!data/index/NOTE.txt
+data/meta/*
+!data/meta/NOTE.txt
+
+# 全量建库的暂存对（验收通过后由总汇报者切库，见 AGENTS.md 5.3）＋切库后留下的 10k 基线对
+data/index_full/
+data/meta_full/
+data/index_10k/
+data/meta_10k/
+
+# data/raw 里放的是**可从 data/datasets 逐字节复现的语料副本**（全量 335 MB），
+# 与上面数据集同内容，进 git 历史等于存两遍；真正的用户手放语料（非 .tsv 副本）仍由用户决定
+data/raw/*.tsv
+!data/raw/NOTE.txt
+
+# 第三方数据集原件（511 MB，可重下但需登录）：绝不进 git 历史，只保留出处记录
+data/datasets/*
+!data/datasets/SOURCE.txt
+
+# 本地临时产物不落仓库
+*.log
+tmp/
+
+# IDE 配置（PyCharm 11-30 首次打开时自动生成的 .idea/ 一直在树里，但对读者无价值且含本机绝对路径）
+# 2026-12-03 总汇报者补：git init 之前必须挡掉，否则一次 git add -A 就永久进历史
+.idea/
+.vscode/
+
+# 评测与探针的原始产物一律不落仓库（口径见 tools/probes/README.md 与 tools/tests/*/README.md）
+tools/tests/**/bank.json
+tools/tests/**/*.jsonl
+
+# 项目内运行时件（12-03 从 D:\Cache\RAG_Demo 移植）：570 MB 重排权重 + 探针/评测复现输入。
+# 刻意不进 git：GitHub 单文件 100 MB 上限，且权重是可重下的环境件（获取方式见 README「自备清单」）。
+runtime/

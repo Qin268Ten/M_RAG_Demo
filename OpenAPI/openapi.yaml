@@ -1,0 +1,751 @@
+openapi: 3.0.3
+info:
+  title: RAG_Demo Local Knowledge Base API
+  description: >-
+    本文件是 D:\RAG_Demo 的唯一接口契约（见 AGENTS.md 第 3 节）。
+    只登记"已实现且通过 python tools/check_contract.py"的接口。
+    未实现的设想写在 OpenAPI/ENDPOINT_QUEUE.md，前端不得调用。
+  version: 0.6.0
+servers:
+  - url: http://127.0.0.1:8090
+    description: 本地 Flask（同源托管 Web/，仅监听回环地址）
+
+paths:
+  # getHealth | B: Flask/routes/system.py:health()  C: RAG/api.py:health() | 2026-11-30 | 新增 | 三层连通性自检：Flask 版本、RAG.api 可导入、Ollama /api/tags 可达并回传模型列表；Ollama 不可达时 latency_ms=-1
+  # getHealth | B: Flask/routes/system.py:health()  C: RAG/api.py:health() | 2026-12-01 | BREAKING | 随 ingest 落地那一版把 info.version 0.1.0→0.2.0，并按 AGENTS.md 5.3 的裁定收紧 index.built 判定口径为"data/index 与 data/meta 均有产物"；本次仅改字段语义描述，路由与函数签名未动
+  # getHealth | B: Flask/routes/system.py:health()  C: RAG/api.py:health() | 2026-12-01 | BREAKING | 切库（0.3.0→0.4.0）：schema 与函数签名一字未动，但响应里的 contract_version 值变 0.4.0、index.built 现在指向 96 万全量库（data/index↔data/index_full 重命名互换，10k 退到 data/index_10k 基线对）
+  /api/health:
+    get:
+      operationId: getHealth
+      summary: 四区连通性自检（Flask / RAG.api / Ollama / 索引现状）
+      tags: [system]
+      responses:
+        '200':
+          description: 始终 200，具体健康度看 body.status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '500':
+          description: Flask 层自身异常
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  # rebuildIndex | B: Flask/routes/index.py:rebuild()  C: RAG/api.py:ingest() | 2026-12-01 | 新增 | 把已真实现的 ingest 接上 HTTP 层：同步阻塞、请求体三字段全可缺省、响应体平铺透传 ingest() 真实返回值；RagNotImplemented→501、校验失败→400、其他异常→500
+  # rebuildIndex | B: Flask/routes/index.py:rebuild()  C: RAG/api.py:ingest() | 2026-12-01 | BREAKING | 默认 collection 换 medical_full（重建语义＝先删后建 ⇒ 点一次就是删掉 96 万库再跑 5 h）；B 层 ALLOWED_FIELDS 仍只有 limit/collection/batch_size，**offset/append/finalize 传不到**，所以分段续跑无法经 HTTP 使用——把"重建"暴露成分段接口属再下一次契约变更
+  # rebuildIndex | B: Flask/routes/index.py:rebuild()  C: RAG/api.py:ingest() | 2026-12-02 | BREAKING | 新增必填 confirm=DROP_INDEX，缺失/不符一律 400 confirmation_required，不透传给 C
+  /api/index/rebuild:
+    post:
+      operationId: rebuildIndex
+      summary: 重建索引（解析 data/raw → bge-m3 向量化 → 写 data/index + data/meta）
+      tags: [index]
+      description: >-
+        **0.5.0 起必须带 `confirm: "DROP_INDEX"`（BREAKING）**：这是删库前的最后一道闸。缺字段
+        （含空体、无 body）或值不逐字相等，一律 **400 `confirmation_required`**，在调用 `ingest()`
+        之前就返回、不碰任何磁盘。口令**大小写敏感、不做 trim、不改写**（`drop_index`、
+        `"DROP_INDEX "` 都不算确认）；非字符串的 confirm 走 400 `invalid_field_type`。
+        `confirm` 属 B 层闸门，**不会透传给 `RAG.api.ingest()`**。统一必填（而不是"只有目标＝
+        默认全量库时才必填"）的理由：B 层按 AGENTS.md 第 2 节拿不到默认 collection，条件判断需要
+        跨区给 C 加只读门面函数。
+
+
+        **同步阻塞，且默认 collection 现为 `medical_full`（96 万条）＝实测 5 h 03 min**
+        （13:39:54→18:43:09，18.94 ms/行）——**在这个 collection 上点重建＝删掉现役全量库再跑五小时，
+        客户端超时不够就是必然失败**。172.5 s 那个历史数字属于旧的 `medical_10k`。
+        想先验通路就显式传 `collection`（换名可保留原索引）并用 `limit` 跑小样本。
+
+
+        **重建语义＝先删后建**：目标 collection 会被 drop 再重建，且 `data/meta/` 三件套
+        （chunks.jsonl / documents.jsonl / build.json）**整体覆写**。也就是说带 collection
+        参数换名字可保留原索引，但元数据仍会变成这一次运行的结果；不带 collection 就是覆盖默认
+        collection。异步任务队列（202 + 轮询）需要状态存储，本轮刻意不做。
+
+
+        响应体是 `RAG.api.ingest()` 的返回值原样平铺，B 层不加包装、不改字段。
+        `ok=false` 仍返回 **HTTP 200**（例：`data/raw` 里没有 .tsv/.txt 可入库语料时的短返回，
+        此时 vectorstore/timings 等字段整块缺席），真正的失败走 400/500/501 的 Error schema。
+      requestBody:
+        required: true          # 0.5.0：body 里多了必填的 confirm，"整体缺省＝全用默认值"的旧口径作废
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IndexRebuildRequest'
+      responses:
+        '200':
+          description: ingest() 跑完（含 ok=false 的"没活可干"情形），字段如实反映本次构建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndexRebuildResult'
+        '400':
+          description: >-
+            确认缺失或不符（code=confirmation_required，detail.present 区分"没带"与"带错"）/
+            confirm 非字符串（invalid_field_type）/ 非 JSON 体（invalid_json）/ JSON 根不是对象
+            （invalid_payload）/ 出现契约外字段（unknown_field）/ limit 或 batch_size 非正整数
+            （invalid_field_type、invalid_field_value）/ collection 空串或非字符串
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: RAG 层抛出其他异常；detail 只给 exc_type 与 exc_message，traceback 只进服务端日志
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '501':
+          description: RAG 层该能力未实现（code=rag_not_implemented）；ingest 当前为真实现，此分支为契约完整性保留
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  # searchCorpus | B: Flask/routes/search.py:search()  C: RAG/api.py:search() | 2026-12-01 | 新增 | 向量检索 HTTP 层：query→bge-m3→medical_10k cosine top-k→回查字偏移；平铺透传 search() 返回体，ok=false 也走 200，EmbeddingError→503 / ValueError·TypeError→400 / RagNotImplemented→501
+  # searchCorpus | B: Flask/routes/search.py:search()  C: RAG/api.py:search() | 2026-12-01 | BREAKING | 缺省口径两项变更（字段名与类型不变，但同请求默认结果不同）：collection 默认 medical_10k→**medical_full**（候选 1 万→96 万）、k 默认 10→**20**（dev 全量实测 10→20 增益 +3.1pp）。响应 counts.collection_count 因此从 10000 变 960526；实测延迟 warm 中位 316 ms、进程首查 9~17 s（HNSW 图载入，RSS 4.32 GB）
+  /api/search:
+    post:
+      operationId: searchCorpus
+      summary: 向量检索（query → bge-m3 现算向量 → Chroma cosine top-k → 回查原文字偏移）
+      tags: [search]
+      description: >-
+        **单查询很快，但首调要付冷启动，客户端超时建议 ≥ 15 s**：本接口 HTTP 层实测（2026-12-01，
+        同一进程内第 2～4 次调用）warm total ≈114～117 ms（embed ≈109～112 ms + 查库 ≈2.2 ms +
+        元数据回查 ≈0.25 ms），进程首次调用 total 2.20 s（chromadb 懒加载 + `chunks.jsonl` 首读
+        ≈29 ms + bge-m3 冷加载）。引擎侧探针另测得 warm ≈45 ms（embed ≈39 ms），差异在模型驻留程度，
+        两个数都比 POST /api/index/rebuild 的 172.5 s 低三个量级，别照搬那条的超时设置。
+
+
+        **响应体是 `RAG.api.search()` 的返回值原样平铺**，B 层不包装、不改字段（不裁剪、不舍入、
+        不把负距离抹成 0）。
+        `results` 按 `distance` **升序**，`score = round(1.0 - distance, 6)`，且 **distance 允许为负**
+        （自匹配实测 -9.5e-07 量级）——客户端不得按 `distance >= 0` 设阈值，也不得拿 score
+        当百分比展示。`text` 为原文照存（不截断、不补省略号），`char_start/char_end` 是该 passage
+        在源文件解码后整串中的字符偏移，供前端高亮定位。
+
+
+        **`ok` 不是错误码**：`ok=false` 只代表"跑通了但根本没法检索"（索引未构建 / collection
+        不存在 / collection 为空），此时仍是 **HTTP 200**，原因在 `issues` 里；`ok=true` 时
+        `issues` 里也可能有非致命提示（k 被截断到集合实际条数、个别 chunk_id 回查不到字偏移）。
+        状态码只由异常决定：入参问题 400、推理运行时不可用 503、能力未实现 501、其余 500。
+
+
+        `k` 的下限（>=1）由本契约声明并由 Flask 层校验；**上限 `SEARCH_MAX_K=100` 住在 RAG 层**，
+        不在契约里重复声明，超出即 400 `invalid_query`（message 用 RAG 层原文）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchRequest'
+      responses:
+        '200':
+          description: 检索通路跑通（含 ok=false 的"没法检索"情形）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResponse'
+        '400':
+          description: >-
+            入参非法。code 取值：missing_query（缺 query 或为 null）/ invalid_field_type（query 非
+            str、k 非整数、dedup 非 bool、collection 非 str）/ invalid_field_value（k<=0、collection
+            空串）/ invalid_json / invalid_payload / unknown_field；或 RAG 层抛上来的
+            TypeError·ValueError（空串 query、k 超过 SEARCH_MAX_K、query 非 str）→ code=invalid_query，
+            message 为 RAG 层原文
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: RAG 层抛出其他异常（含 chroma 内部错误）；detail 只给 exc_type 与 exc_message，traceback 只进服务端日志
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '501':
+          description: RAG 层该能力未实现（code=rag_not_implemented）；search 当前为真实现，此分支为契约完整性保留
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 查询向量化不可用（code=embedding_unavailable）＝Ollama 不可达或批量向量化重试用尽；属"暂时不能服务"，不是客户端的错
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  # postAsk | B: Flask/routes/qa.py:ask()  C: RAG/api.py:answer() | 2026-12-03 | 新增 | 检索增强问答：四层拒答＋第二发支撑校验，拒答走 200；响应平铺透传 answer()（refuse_reason 七值／verdict 五值／usage 二十一键）
+  /api/ask:
+    post:
+      operationId: postAsk
+      summary: 检索增强问答（question → 检索 → 重排选段 → 草稿生成 → 支撑校验 → 总结输出）
+      tags: [qa]
+      description: >-
+        **同步阻塞、非流式，客户端超时建议 ≥ 240 s**：本接口一次调用要跑完"检索 + 满池重排 +
+        草稿那一发 + 支撑校验那一发"。B 层 HTTP 实测（2026-12-03，96 万库、k=15 默认档）：
+        **作答的 warm 整链 total 9.4～19.1 s/题**，其中**满池重排才是大头（7.2～13.0 s）**，
+        检索只占 47.9 ms～1.9 s、草稿 1.5～7.5 s、支撑校验 0.74 s；**被闸拦下时快得多**——
+        粗闸 `low_similarity_gate` 短路 total 0.39～0.69 s（不跑重排也不生成），
+        `low_rerank_p1` 层 2.5～6.9 s（花了重排、没生成），`model_no_evidence` 4.4 s。
+        同进程**冷启动首调 total 48.6 s**（其中 search 31.6 s＝打开 96 万库，进程 RSS 峰值 4.3～5.3 GB，
+        本机 15.69 GB）。超时**不代表接线失败**，服务端仍在跑完。B 层刻意**不加服务端超时、不做缓存**；
+        字段名是 `question`（不是 `/api/search` 的 `query`）。
+
+
+        ⚠ **请求体必须是合法 UTF-8**：Flask 用 `get_data(as_text=True)` 解码，非法字节会被替换成
+        U+FFFD 并**照常返回 200**，`question` 里就只剩乱码——实测同一句"中医正骨的方法"，UTF-8 发出
+        得到 top1 0.8111 并正常作答，用 GBK 字节发出得到 top1 0.5496 并被粗闸拒成
+        「语料中未找到相关内容」。这不是检索不稳定（96 万库同问同果，自匹配实测 1.000001），
+        是客户端编码错了。用 curl 在这台 GBK 机器上发中文务必 `--data-binary @utf8文件` 或先用
+        `ensure_ascii` 转义，别直接 `-d '中文'`。B 层不校验请求字节是否为合法 UTF-8（属新策略，已上抛）。
+
+
+        **响应体是 `RAG.api.answer()` 的返回值原样平铺**，B 层不包装、不裁剪、不改字段。18 个顶层键
+        在**任何分支**都由 `RAG/answer.py:_shell()` 给全（含拒答与 ok=false），`usage` 固定 21 键、
+        `citations[]` 固定六键，因此整体设 required。
+
+
+        **`ok` 与 `refused` 都不是错误码**：`ok=True 且 refused=True` 是正常业务状态（「语料中未找到
+        相关内容」不是 HTTP 失败，走 **200**）；`ok=False`＝检索层没跑通（索引未构建／集合缺失／命中
+        全部回查不到字偏移），同样走 **200**，原因在 `issues`，与 `/api/search` 同口径。实测查不存在的
+        collection 时返回的是 `ok=false` **且** `refused=true, refuse_reason=no_results`（不是
+        `search_not_ok`），`citations=[]`、`k=0`、`answer` 仍是那句固定话术。状态码只由
+        **异常**决定：入参问题 400、推理运行时不可用 503、能力未实现 501、其余 500。
+
+
+        **三条必读口径（防止后续误读）**：① `citations[].score` 与 `usage.p1`／`rr_logit_*` 都是
+        **相对量**（未归一化 logits 的派生值），**禁止渲染成百分比或任何概率措辞**（AGENTS.md 第 6 节
+        倒数第一条）；给前端判读用的只有 `refuse_reason` 与 `caveat`。② `usage.ctx_entity_density` 与
+        `usage.ctx_generic_ratio` **只是运维观测量**：12-03 离线 n=1,000 相关性自检**没过闸**
+        （|r| 0.074／0.084 < 0.10），**禁止当判据或对外指标**，只用于分布漂移观测；判据仍是四层不变。
+        ③ 本接口**不是纯只读**：`search()` 打开持久库会让 chromadb **自己**往 `data/index/chroma.sqlite3`
+        写少量 `acquire_write` 行（既有行为，实测做不到零写入）；除该文件外不写 `data/` 任何文件。
+
+
+        急症信息不随异常丢失：C 在抛异常前已算出急症并挂在异常对象上，所以 **503/500 的 `detail`
+        也带 `emergency`／`emergency_terms`／`emergency_advice`** 三键（未命中急症时为 `false`／`[]`／
+        `null`）——「Ollama 挂了」不能让急症问句连"请立即就医"都不显示。正常返回侧已实测生效：
+        「突然胸口压着一样疼还出冷汗怎么办」即便被 `low_rerank_p1` 拒答，`emergency` 仍为 `true`、
+        `emergency_terms=["胸口压","出冷汗"]`、`emergency_advice` 非空（急症判定排在拒答之前）。
+        `refuse_reason` 七值、`verification.verdict` 五值且**永不为 null**
+        （`not_called`＝校验前就已拒答，省一发；
+        `unparsed`＝第二发输出不可解析，**按作答放行**并记 issue，绝不因解析失败而拒答）。
+
+
+        `k` 是**注入给模型的段数**（不是返回条数），下限 1 由本契约声明并由 Flask 层校验；
+        **默认 `ANSWER_K_DEFAULT=15`、上限 `ANSWER_MAX_K=25` 都住在 RAG 层**，不在契约里重复声明，
+        超上限即 400 `invalid_query`（message 用 RAG 层原文）。⚠ 默认 15 槽 ≠ 判据标定档 25 槽：
+        要复刻标定那套数字得显式传 `k=25`。开了重排时无论 `k` 多少，一级池都按 `RERANK_POOL=100`
+        取满并重排——**默认档也要付一次满池重排**。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AskRequest'
+      responses:
+        '200':
+          description: 通路跑通——含正常作答、七种拒答理由、以及 ok=false 的"检索层没跑通"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AskResponse'
+        '400':
+          description: >-
+            入参非法。code 取值：missing_question（缺 question 或为 null）/ invalid_field_type
+            （question 非 str、k 非整数或 bool、dedup 非 bool、collection 非 str）/ invalid_field_value
+            （k<=0、collection 空串）/ invalid_json / invalid_payload / unknown_field；
+            或 RAG 层抛上来的 TypeError·ValueError（空串 question、k 超过 ANSWER_MAX_K、question 非 str）
+            → code=invalid_query，message 为 RAG 层原文
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: >-
+            RAG 层抛出其他异常（含 chroma 内部错误）；detail 给 exc_type / exc_message 与
+            emergency / emergency_terms / emergency_advice，traceback 只进服务端日志
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '501':
+          description: RAG 层该能力未实现（code=rag_not_implemented）；answer 自 C-4 起为真实现，此分支为契约完整性保留
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: >-
+            推理运行时不可用＝Ollama 不可达或草稿／支撑校验两发重试用尽（code=generation_unavailable，
+            GenerationError 已由 RAG.api 再导出故精确捕获），或查询向量化不可用（code=embedding_unavailable，
+            EmbeddingError 仍未被 RAG.api 再导出，B 层按 MRO 结构识别）。两者都是"暂时不能服务"，
+            不是客户端的错；detail 同样带 emergency / emergency_terms / emergency_advice
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+components:
+  schemas:
+    Health:
+      type: object
+      required: [status, version, components]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+          description: 任一必需组件不可用即 degraded
+        version:
+          type: string
+          description: 契约版本，与 info.version 一致
+        components:
+          type: object
+          required: [flask, rag, ollama, index]
+          properties:
+            flask:
+              type: object
+              properties:
+                ok: { type: boolean }
+                version: { type: string }
+            rag:
+              type: object
+              properties:
+                ok: { type: boolean }
+                module: { type: string }
+                embedding_model: { type: string }
+                llm_model: { type: string }
+                issues:
+                  type: array
+                  items: { type: string }
+                  description: 非致命问题（如配置模型未拉取）；为空表示 rag 层就绪
+            ollama:
+              type: object
+              properties:
+                ok: { type: boolean }
+                endpoint: { type: string }
+                latency_ms: { type: integer, description: 探测不到时为 -1 }
+                models:
+                  type: array
+                  items: { type: string }
+                error: { type: string, description: 失败原因，成功时省略 }
+            index:
+              type: object
+              properties:
+                built: { type: boolean, description: "data/index 与 data/meta 均有产物才算已构建；只有一半视为索引未构建（AGENTS.md 5.3 对齐规则 3）" }
+                raw_documents: { type: integer, description: data/raw 中文件数 }
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: 机器可读错误码，如 rag_not_implemented
+        message:
+          type: string
+        detail:
+          type: object
+
+    IndexRebuildRequest:
+      type: object
+      description: >-
+        **`confirm` 自 0.5.0 起必填**，其余三字段仍可缺省（缺省即用 RAG/config.py 默认值：
+        collection=medical_full、batch_size=64、limit＝全量）。契约外字段一律 400，
+        避免拼错字段却静默按默认值跑。
+      required: [confirm]
+      properties:
+        confirm:
+          type: string
+          enum: [DROP_INDEX]
+          description: >-
+            破坏性动作的显式确认口令。**必填、大小写敏感、逐字相等**：服务端不 strip、不小写化、
+            不做任何归一化；缺失（含空体、无 body）或值不等于 `"DROP_INDEX"` 一律
+            400 `confirmation_required`，非字符串则 400 `invalid_field_type`。
+            该字段只在 Flask 层消费，**不会传给 RAG.api.ingest()**。
+        limit:
+          type: integer
+          minimum: 1
+          description: 每个源文件最多入库多少行（冒烟/抽样用）；缺省＝全量。不影响 n_chunks 的真实性
+        collection:
+          type: string
+          minLength: 1
+          description: 目标 Chroma collection 名；缺省 config.COLLECTION。换一个名字就不会动已建好的索引
+        batch_size:
+          type: integer
+          minimum: 1
+          description: 每次向量化请求的条数；缺省 config.EMBED_BATCH
+      additionalProperties: false
+
+    IndexRebuildResult:
+      type: object
+      description: >-
+        RAG.api.ingest() 的真实返回值平铺。required 只列"两条返回路径都必然存在"的字段——
+        data/raw 无可入库语料时走短返回，只有这六个字段。
+      required: [ok, collection, n_docs, n_chunks, skipped_files, issues]
+      properties:
+        ok:
+          type: boolean
+          description: C 层自报无 issue；HTTP 200 与 ok=false 可以同时成立
+        collection: { type: string }
+        vectorstore: { type: string, description: 形如 "chromadb 1.5.9"；短返回时缺席 }
+        embedding_model: { type: string, description: 实测 bge-m3:latest }
+        dim: { type: integer, description: 向量维度，实测 1024 }
+        n_docs: { type: integer, description: 源文件数（本数据源 doc＝文件，见 AGENTS.md 5.4） }
+        n_chunks: { type: integer, description: 入库 passage 条数（不切块，一行一 chunk） }
+        rebuild_mode: { type: string, enum: [drop_and_recreate] }
+        dropped_existing: { type: boolean, description: 目标 collection 此前是否已存在并被删掉 }
+        chunker:
+          type: object
+          description: 不切块，固定记 name=none 与来源；见 AGENTS.md 5.4
+          properties:
+            name: { type: string }
+            params: { type: object, additionalProperties: true }
+        clean: { type: boolean, description: 入库前是否清洗 HTML/实体/URL；AGENTS.md 5.4 表第 3 条未拍板 → 默认 false }
+        partial: { type: boolean, description: n_chunks < corpus_total 即 true，防止部分索引伪装成全量 }
+        corpus_total: { type: integer, description: 上游全量 passage 数（逐行实测 960526） }
+        contract_version: { type: string, description: 构建时读到的契约 info.version }
+        built_at: { type: string, description: UTC ISO8601，如 2026-12-01T01:27:36Z }
+        counts:
+          type: object
+          description: 交叉核对用的三个真实计数
+          properties:
+            chroma_count: { type: integer }
+            chunks_jsonl: { type: integer }
+            documents_jsonl: { type: integer }
+        timings:
+          type: object
+          description: 分段计时（毫秒），含批次数
+          properties:
+            total_ms: { type: number }
+            embed_ms: { type: number }
+            store_ms: { type: number }
+            scan_ms: { type: number }
+            meta_ms: { type: number }
+            batches: { type: integer }
+            batch_size: { type: integer }
+            ms_per_chunk: { type: number }
+        paths:
+          type: object
+          description: 本次实际写入的落盘位置（正斜杠）
+          properties:
+            index_dir: { type: string }
+            meta_dir: { type: string }
+            documents_jsonl: { type: string }
+            chunks_jsonl: { type: string }
+            build_json: { type: string }
+        documents:
+          type: array
+          description: 每个源文件一行，字段同 data/meta/documents.jsonl；结构开放，不在此编造字段
+          items: { type: object, additionalProperties: true }
+        parse_stats:
+          type: object
+          description: 按文件名的解析计数（lines/kept/bad_columns/empty_text/dup_pid/blank_line/over_limit/ingested）
+          additionalProperties: true
+        skipped_files:
+          type: array
+          description: data/raw 里因后缀不在 .tsv/.txt 而被跳过的文件名
+          items: { type: string }
+        index_collections:
+          type: array
+          description: data/index 里现存的 collection 名列表（可用来确认默认索引是否还在）
+          items: { type: string }
+        issues:
+          type: array
+          items: { type: string }
+
+    SearchRequest:
+      type: object
+      description: >-
+        `query` 是唯一必填项；其余缺省即用 RAG/config.py 的默认值
+        （k=SEARCH_K_DEFAULT=20、collection=COLLECTION=medical_full、dedup=SEARCH_DEDUP_DEFAULT=false）。
+        契约外字段一律 400。空串/纯空白 query 与超过上限的 k 不在 Flask 层重复实现，由 RAG 层抛错转 400。
+      required: [query]
+      properties:
+        query:
+          type: string
+          description: 自然语言问句（非空、非纯空白，否则 RAG 层抛 ValueError → 400 invalid_query）
+        k:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: 返回条数；缺省/null＝config.SEARCH_K_DEFAULT(20)；上限 config.SEARCH_MAX_K(100)，超出走 400
+        collection:
+          type: string
+          minLength: 1
+          description: 目标 Chroma collection 名；缺省 config.COLLECTION。只读，不会像 rebuild 那样建集合
+        dedup:
+          type: boolean
+          default: false
+          description: 结果侧同文去重（AGENTS.md 5.4 表第 6 条：去重不放索引侧）；true 时被去掉的条数进 counts.deduped
+      additionalProperties: false
+
+    SearchResultItem:
+      type: object
+      description: >-
+        一条命中。十二个键由 RAG/retrieval.py 统一装配、恒存在，但除 rank/chunk_id 外都可能为
+        null（Chroma metadata 缺字段、或该 chunk_id 在 data/meta/chunks.jsonl 回查不到）。
+      required: [rank, chunk_id]
+      properties:
+        rank: { type: integer, description: 1 起，按 distance 升序 }
+        chunk_id: { type: string, description: 逐字等于 Chroma 的 ids，形如 doc_id:pid }
+        pid: { type: string, nullable: true, description: Multi-CPR passage id＝与 qrels 对齐的唯一钥匙 }
+        doc_id: { type: string, nullable: true, description: 源文件 sha256 前 12 位 }
+        seq: { type: integer, nullable: true }
+        distance:
+          type: number
+          nullable: true
+          description: cosine 距离。**可为负值**（自匹配实测 -9.5e-07 量级），客户端不得设 `distance >= 0` 阈值
+        score:
+          type: number
+          nullable: true
+          description: "= round(1.0 - distance, 6)，由 RAG 层算好（RAG/retrieval.py:37，刻意不做非负裁剪）。不是百分比、不是概率，别乘 100 展示"
+        text:
+          type: string
+          nullable: true
+          description: 原文照存——不截断、不清洗、不补省略号（HTML 实体/URL 按 5.4 表第 3 条原样留着）
+        char_start: { type: integer, nullable: true, description: passage 在源文件解码后整串中的起始字符偏移；元数据缺失时为 null }
+        char_end: { type: integer, nullable: true, description: 结束字符偏移（不含）；元数据缺失时为 null }
+        text_len: { type: integer, nullable: true, description: 优先取 len(text)，取不到才回退元数据值 }
+        source: { type: string, nullable: true, description: 源文件名，如 medical_passages_10k.tsv }
+
+    SearchResponse:
+      type: object
+      description: >-
+        RAG.api.search() 的真实返回值平铺。全部键由 RAG/retrieval.py:69 的 `_shell()` 在**每条返回路径**
+        （含 ok=false）上统一给出，因此整体设 required；B 层不增删字段。
+      required: [ok, collection, query, k, requested_k, dedup, embedding_model, dim, results, counts, timings, index, issues]
+      properties:
+        ok:
+          type: boolean
+          description: 检索通路是否跑通并产出命中。**不是错误码**：ok=false 仍走 HTTP 200，原因看 issues
+        collection: { type: string }
+        query: { type: string, description: 原样回显（含首尾空白，B/C 都不改写） }
+        k: { type: integer, description: 本次实际生效的返回条数（可能被截断到集合实际条数） }
+        requested_k: { type: integer, description: 调用方请求的条数（缺省时＝默认值） }
+        dedup: { type: boolean, description: 本次是否启用结果侧去重 }
+        embedding_model: { type: string, description: 实测 bge-m3:latest }
+        dim: { type: integer, description: 向量维度，实测 1024；ok=false 时可为 0 }
+        results:
+          type: array
+          description: 按 distance 升序；跑通但无命中时为 []（仍是 ok=false，见 issues）
+          items: { $ref: '#/components/schemas/SearchResultItem' }
+        counts:
+          type: object
+          required: [n_results, deduped, collection_count]
+          properties:
+            n_results: { type: integer }
+            deduped: { type: integer, description: 因同文去重被去掉的条数 }
+            collection_count: { type: integer, description: 该 collection 的向量总数，用来发现"部分索引"与查询口径问题 }
+        timings:
+          type: object
+          description: 分段计时（毫秒），向量化与查库分开计
+          required: [embed_ms, query_ms, meta_ms, total_ms]
+          properties:
+            embed_ms: { type: number, description: query 走向量化的耗时（warm 实测 ≈39 ms） }
+            query_ms: { type: number, description: Chroma 检索耗时（warm 实测 ≈2 ms） }
+            meta_ms: { type: number, description: 回查 data/meta/chunks.jsonl 字偏移的耗时 }
+            total_ms: { type: number, description: 端到端耗时（warm 实测 ≈45 ms） }
+        index:
+          type: object
+          required: [built, collection_found, distance]
+          properties:
+            built: { type: boolean, description: AGENTS.md 5.3 口径：data/index 与 data/meta 均有产物 }
+            collection_found: { type: boolean, description: 目标 collection 是否存在——false 就是 ok=false 的常见原因 }
+            distance: { type: string, enum: [cosine], description: 本库固定 cosine }
+        issues:
+          type: array
+          description: 非致命提示（k 被截断、chunk_id 回查不到偏移、chroma 与元数据字段不一致）也会进这里
+          items: { type: string }
+
+    AskRequest:
+      type: object
+      description: >-
+        `question` 是唯一必填项（**字段名不是 query**）；其余缺省即用 RAG 层默认值
+        （k=ANSWER_K_DEFAULT=15、collection=COLLECTION=medical_full、dedup=false）。
+        契约外字段一律 400 `unknown_field`：本接口**非流式**，`rerank` / `stream` / `temperature`
+        这类字段 `answer()` 根本没有对应形参，登记进来等于承诺做不到的能力。
+        空串/纯空白 question 与超过 ANSWER_MAX_K 的 k **不在 Flask 层重复实现**，由 RAG 层抛 ValueError 转 400。
+      required: [question]
+      properties:
+        question:
+          type: string
+          description: 用户问句，原样透传（B 层不 strip、不改写）。缺省或显式 null → 400 missing_question
+        k:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: >-
+            **注入给模型的段数**（不是"返回条数"，与 /api/search 的 k 不同义）。缺省＝ANSWER_K_DEFAULT=15；
+            下限 1 由 Flask 层判（invalid_field_value），**上限 ANSWER_MAX_K=25 住在 RAG 层**，超了 →
+            400 invalid_query（message 用 RAG 原文）。⚠ 默认 15 槽≠判据标定的 25 槽
+        collection:
+          type: string
+          minLength: 1
+          nullable: true
+          description: 目标 Chroma collection 名；缺省 config.COLLECTION。B 层只判空、不 strip、不改写
+        dedup:
+          type: boolean
+          nullable: true
+          description: 透传给检索层的结果侧同文去重（AGENTS.md 5.4 表第 6 条）；"yes"/1 这类不收，一律 400
+      additionalProperties: false
+
+    AskCitation:
+      type: object
+      description: >-
+        本次的来源段落，与 prompt 里的编号同序。`rank` 从 1 起＝**注入序**（开重排后不再等于余弦名次，
+        重排来路只留在 C 内部）。作答与"模型自判拒答"分支＝模型真看过的段；粗闸分支＝余弦前 slots 段；
+        `p1` 分支＝RRF 选出的 slots 段（没生成）；注入预算不够时只列真被注入的那几段。固定六键。
+      required: [pid, doc_id, rank, score, char_start, char_end]
+      properties:
+        pid: { type: string, nullable: true, description: Multi-CPR passage id }
+        doc_id: { type: string, nullable: true }
+        rank: { type: integer, description: 注入序，1 起 }
+        score:
+          type: number
+          nullable: true
+          description: 余弦相似度 = round(1.0 - distance, 6)。**相对量，禁止渲染成百分比/概率**
+        char_start: { type: integer, nullable: true, description: 源文件解码后整串的起始字符偏移 }
+        char_end: { type: integer, nullable: true, description: 结束字符偏移（不含） }
+
+    AskVerification:
+      type: object
+      description: 第二发"支撑校验"的账（C-5 层）。四个键在任何分支都存在，`verdict` **永不为 null**。
+      required: [ran, verdict, wall_ms, prompt_tokens]
+      properties:
+        ran: { type: boolean, description: 这一发有没有真的调用 }
+        verdict:
+          type: string
+          enum: [SUPPORTED, UNSUPPORTED, unparsed, skipped, not_called]
+          description: >-
+            `skipped`＝ANSWER_VERIFY_ENABLED=false；`not_called`＝走到校验前就已拒答（自拒／粗闸／p1／
+            无结果），省一发；`unparsed`＝第二发输出不可解析，**按作答放行**并记 issue——解析失败
+            绝不能变成拒答
+        wall_ms: { type: number, description: 校验那一发的往返（草稿那发在 timings.generate_ms） }
+        prompt_tokens: { type: integer, nullable: true }
+
+    AskUsage:
+      type: object
+      description: >-
+        **固定 21 键**，默认值全在 `RAG/answer.py:_shell()` 里给齐——"没走到那一步"与"走到了但值为 null"
+        在报文里必须分得开，故 required 列全 21 个。⚠ 这整块是给运维与降级提示用的**中间量**：
+        `p1`、`rr_logit_*` 都是未归一化 logits 的派生量，禁止渲染成"相关度百分比"或任何概率措辞；
+        给前端的只有 `refuse_reason` 与 `caveat`。
+      required: [draft_prompt_tokens, draft_eval_tokens, verify_prompt_tokens, ctx_limit, rerank_mode,
+                 rerank_ms, rerank_pool, rerank_scored, p1, p1_threshold, rrf_k, rrf_overlap_cos25,
+                 rr_logit_min, rr_logit_median, rr_logit_max, rr_logit_std, pruned, kept_n,
+                 min_keep_fired, ctx_entity_density, ctx_generic_ratio]
+      properties:
+        draft_prompt_tokens: { type: integer, nullable: true, description: 草稿那一发的 prompt token（未调模型时 null） }
+        draft_eval_tokens: { type: integer, nullable: true, description: 草稿输出 token }
+        verify_prompt_tokens: { type: integer, nullable: true }
+        ctx_limit: { type: integer, description: 实测 num_ctx＝4,096（标称 256K 在运行时用不到） }
+        rerank_mode:
+          type: string
+          nullable: true
+          enum: [rrf, cos]
+          description: "`rrf`＝重排生效；`cos`＝降级或开关关闭（重排是环境件，缺权重就退回余弦前 slots 并在 issues 里写明，不抛异常）；`null`＝没走到那一步（如粗闸拦下）"
+        rerank_ms: { type: number, description: 满池重排耗时（实测 warm 7.2～13.0 s，是整链的大头） }
+        rerank_pool: { type: integer, description: 送进重排的候选数（＝RERANK_POOL=100，被余弦返回数截断时更小） }
+        rerank_scored: { type: integer, description: 真拿到分数的候选数；< pool 即有降级/异常 }
+        p1:
+          type: number
+          nullable: true
+          description: softmax(池内重排分).max()，temperature=1、无缩放。**题内相对量，不是概率**
+        p1_threshold:
+          type: number
+          nullable: true
+          description: 本次生效的 ANSWER_REFUSE_P1_BELOW（实测 0.1573）。绑 池深／temperature／int8 量纲／当前库＋embedding，换任一都要重标
+        rrf_k: { type: integer, nullable: true, description: RRF 平滑常数 ANSWER_RRF_K=30 }
+        rrf_overlap_cos25:
+          type: integer
+          nullable: true
+          description: >-
+            注入集与"余弦前 slots"的重叠数；**每题都＝slots 就说明名次写成了池内下标**。
+            ⚠ 键名里的 25 是历史名，默认 15 槽时它是"与余弦前 15 的重叠"，不改名
+        rr_logit_min: { type: number, nullable: true, description: 池内重排 logits 四数摘要之一（未归一化） }
+        rr_logit_median: { type: number, nullable: true, description: 中位数整体上移＝量纲变了，该重标 p1 阈值 }
+        rr_logit_max: { type: number, nullable: true, description: "≠p1：p1 是 softmax 之后的值" }
+        rr_logit_std: { type: number, nullable: true, description: 塌缩＝这池子区分度没了 }
+        pruned: { type: integer, description: 修剪层丢掉的段数（RERANK_PRUNE_ENABLED 默认关 ⇒ 恒 0） }
+        kept_n: { type: integer, description: 修剪后实际进入注入的段数（≤slots） }
+        min_keep_fired: { type: boolean, description: 安全阀是否触发（丢到不足 min_keep 后按分数补回） }
+        ctx_entity_density:
+          type: number
+          nullable: true
+          description: ⚠ **仅运维观测量**：12-03 离线 n=1,000 相关性自检没过闸（|r| 0.074 < 0.10），禁止当判据或对外指标
+        ctx_generic_ratio:
+          type: number
+          nullable: true
+          description: ⚠ **仅运维观测量**：同上（|r| 0.084 < 0.10），只用于分布漂移观测
+
+    AskTimings:
+      type: object
+      description: 分段计时（毫秒）。`generate_ms=0` 且 `raw_answer=null` ⇒ 这次没花推理
+      required: [search_ms, generate_ms, total_ms]
+      properties:
+        search_ms: { type: number, description: 检索那一层（冷启动首调含打开 96 万库，实测 31.6 s） }
+        generate_ms: { type: number, description: 草稿那一发的往返（校验那一发在 verification.wall_ms） }
+        total_ms: { type: number, description: 端到端，含两发与重排 }
+
+    AskResponse:
+      type: object
+      description: >-
+        `RAG.api.answer()` 的真实返回值平铺，B 层不加包装、不改字段。18 个顶层键由
+        `RAG/answer.py:_shell()` 在**每条返回路径**（含拒答、含 ok=false）上统一给出，因此整体 required；
+        这就是"B 层不必为拒答写特判"的契约化表达。
+      required: [ok, question, k, collection, model, answer, raw_answer, refused, refuse_reason,
+                 caveat, emergency, emergency_terms, emergency_advice, citations, verification,
+                 usage, timings, issues]
+      properties:
+        ok:
+          type: boolean
+          description: 通路是否跑通。**不是错误码**：拒答时仍为 true，检索层没跑通时是 false + HTTP 200
+        question: { type: string, description: 原样回显（B/C 都不 strip、不改写） }
+        k: { type: integer, description: 本次**实际注入的段数**（预算超限时小于请求值并写进 issues；集合为空时可为 0） }
+        collection: { type: string }
+        model: { type: string, description: 实测 qwen3.5:4b }
+        answer:
+          type: string
+          description: 展示正文。作答＝模型原话（strip 过）；拒答＝固定话术「语料中未找到相关内容」
+        raw_answer:
+          type: string
+          nullable: true
+          description: 草稿原话，供复核。**未调用模型时为 null**（粗闸／p1 层拦下、检索没跑通）；判 UNSUPPORTED 时仍留着
+        refused: { type: boolean, description: 是否拒答。`ok=true 且 refused=true` 是正常状态，走 200 }
+        refuse_reason:
+          type: string
+          nullable: true
+          enum: [low_similarity_gate, low_rerank_p1, model_no_evidence, unsupported_by_evidence,
+                 no_results, search_not_ok, empty_generation]
+          description: >-
+            七值之一，**未拒答时为 null**（故 nullable）。层序：① `low_similarity_gate` 粗闸（连重排都不跑
+            ⇒ rerank_ms=0、rerank_mode=null）② `low_rerank_p1`（生成前就拒）③ `model_no_evidence`
+            （草稿自判，出现标记即拒）④ `unsupported_by_evidence`（第二发推翻作答）；另有
+            `no_results` / `search_not_ok` / `empty_generation`（模型返回空文本＝异常，不是"没查到"）
+        caveat:
+          type: string
+          nullable: true
+          enum: [low_confidence]
+          description: 肯答但 top1_score < ANSWER_CAVEAT_BELOW(0.70) 时给；前端据此挂「参考段落相关度较低」。这一层不可省
+        emergency: { type: boolean, description: 急症置顶提示是否触发（判定排在拒答**之前**，AGENTS.md 第 8 节第 12 条） }
+        emergency_terms:
+          type: array
+          description: 命中的急症词（词表见 RAG/emergency.py）
+          items: { type: string }
+        emergency_advice: { type: string, nullable: true, description: 未命中时为 null；503/500 的 detail 里也会带同一组键 }
+        citations:
+          type: array
+          description: 本次来源段落，与 prompt 编号同序；集合为空时 []
+          items: { $ref: '#/components/schemas/AskCitation' }
+        verification: { $ref: '#/components/schemas/AskVerification' }
+        usage: { $ref: '#/components/schemas/AskUsage' }
+        timings: { $ref: '#/components/schemas/AskTimings' }
+        issues:
+          type: array
+          description: >-
+            非致命提示；`search()` 的 issues **原样并入**（不加前缀、按内容去重）。每进程还会有一条
+            上下文纯度量的自检说明（那两个量只作观测）
+          items: { type: string }
