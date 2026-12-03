@@ -57,6 +57,25 @@ Chroma 的集合里**同时存了向量与原文**——`RAG/vectorstore.py:163`
 不主张任何权利。如果你认为这份快照不该随仓库分发，删掉 `dist/medical_demo_10k.tar.gz` 即可——
 代码、文档与 `tools/restore_index.py` 都不依赖它存在，README 的「自建全量库」那条路照样走得通。
 
+## ⚠ 只装演示包、不放重排权重，第一次问就会吃到拒答
+
+这不是 bug，是判据层缺件的必然结果。我在一份**只有 clone 内容、没有 `runtime/`** 的干净目录里实测过
+（`rerank.available()=False`）：
+
+```
+search  ok=true  counts={n_results:5, collection_count:10000}        2.9 s
+answer  ok=true refused=true reason=unsupported_by_evidence          7.7 s
+        usage.p1=None  usage.rr_logit_max=None  rerank_mode="cos"
+        issues: "重排未生效（权重缺失 …），本次注入退回「余弦前 15 段」＝C-5 口径；p1 …"
+                "支撑校验判 UNSUPPORTED：草稿里有说法在【参考段落】里找不到依据，改口为固定话术"
+页面显示：语料中未找到相关内容
+```
+
+原因：`p1` 与注入名次都由重排分算出，权重不在 ⇒ 第 ②.5 层整层跳过、注入退回纯余弦前 15 段，
+此时第 ④ 层支撑校验更容易判 UNSUPPORTED（同一句「糖尿病有什么症状」在这台有权重的机器上是正常作答的）。
+**所以要让演示包出答案，请连 570 MB 权重一起自备**（获取方式见 README「自备清单」）；
+只想要"看代码怎么写的"，那这份拒答本身就是可读的行为——`issues` 里把降级原因写全了。
+
 ## 这个包是怎么做出来的（可复现）
 
 ```
