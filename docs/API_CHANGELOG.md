@@ -1439,3 +1439,37 @@ git 端点 `…/info/refs?service=git-upload-pack` 返回 **`001e# service=git-u
 
 **我没有清理任何东西**——删 C 盘文件属系统变更、部分要管理员权限，按第 10.2 条等用户点名。可回退的处理选项已按"能拿回多少／代价"给他四条。
 
+
+## 2026-12-03 18:0x ｜ C 盘清理（用户点第 1 条）：拿回 2.54 GB，删前留证、删后复验
+
+**动的东西**：只有 `C:\Users\Wuan\AppData\Local\Ollama\` 里**我 12-01 那轮留下的残留**。没动模型库、没动任何项目文件、没动注册表与服务配置。
+
+**先留证再删**（这是关键一步，否则会把几条事实的出处删掉）：那三个 `server*.log` 里正好记着
+`OLLAMA_MODELS:D:\Ollama\models`、`OLLAMA_CONTEXT_LENGTH:0`、`OLLAMA_KEEP_ALIVE:5m0s`——
+AGENTS 第 5.2 节"模型库到底落哪盘"的**唯一出处就是 serve 进程日志的 `server config` 行**（注册表两处都查不到）。
+所以我先把 **12-01／12-02／12-03 三天的三行 `server config` 原文抽出来**存到
+`D:\Cache\RAG_Demo\ollama_server_config_extract_1203.log`（4,045 B），再动手删。
+
+| 删了什么 | 实测 | 依据 |
+|---|---|---|
+| `updates_v2\0x8DF4CCA0EF0BB19\OllamaSetup.exe` | **1,953,925,384 B** | 删除前算 SHA256 前缀 `8b5714e2516809bd`，与 §5.2 记的官方值 `8b5714e2…43143` 一致 ⇒ 确认就是当初那个校验过的安装包，**装完即无用、可重新下载** |
+| `server-2.log` | 654,450,944 B（12-01 19:36） | 轮转掉的旧日志，配置行已抽出留档 |
+| `server-1.log` | 22,230,784 B（12-02） | 同上 |
+| `updates_v2\` 空目录 | — | 一并 rmdir |
+| **没删** `server.log` | 9,330,944 B（在写） | 活文件有句柄，且是今天配置的现场证据，留着 |
+
+**效果**：`AppData\Local\Ollama` **2,550 MB → 10 MB**；`C:` 空闲 **18 GB → 20.39 GiB**（`df -B1` 21,893,861,376 B），
+与删除量对得上（2.54 GB）。**`pagefile.sys` 一口没动，仍是 `AllocatedBaseSize=20,830 MB`／当前占用 3,820 MB／峰值 14,002 MB**
+——证实了上一条的判断：页面文件涨上去要**重启**才缩，跟这次清理无关。
+
+**删后复验**（不信"应该没事"）：`/api/version` → `0.40.19`；`/api/tags` → **7 个模型**（`qwen3.5:4b` 在册）；
+`D:\Ollama\models\blobs` → **18 GB／34 个文件**未变；`ollama.exe serve`（PID 18468）仍在跑。
+Flask（PID 15708）也没受影响。
+
+**AGENTS 同步改了两处会变假的话**：① 第 5.2 节"回退方式＝重跑 `OllamaSetup.exe` 覆盖安装"——
+本地那份已删，改成"**重新下载**官方安装包"，并把删前哈希写进去，这样将来核对不用重新猜；
+② "磁盘复测"那条的 ④ 追加清理结果与"pagefile 未缩"的实测。
+
+**没做的（等你点名）**：`powercfg /h off` 拿 6.28 GB；清 `AppData\Local\Temp` 里 12-02 那批 VS 缓存（约 5 GB，
+按"只清 7 天前"的规矩要到 12-09）；把 pagefile 改上限或挪到 D 盘。
+
