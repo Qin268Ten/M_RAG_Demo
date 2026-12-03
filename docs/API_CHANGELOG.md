@@ -1257,3 +1257,18 @@ raw `answer` ＝「…严重烧伤或高蛋白饮食等**（依据段落1,2,4,7�
 结论方向不变（低 θ 不划算），但"1.7"这个数一直被我用来支撑"θ=3.0 每救 1 题放走 1.7 题"，
 那是错的——**θ=3.0 的代价比我写在纸上的更贵**。记这一条是因为它属于"引用二手摘要而不是原始产物"
 的同一类失误，和 12-03 我把 `c8_purity_corr` 判成"没跑"是同一个根因。
+
+### 第一版本地 commit 落点（12-03 16:5x，总汇报者 `5e024a9a`）
+
+按用户 12-03 拍板：**只本地 commit、不打 tag、不 push、沿用本机现有 git 身份**。
+
+| commit | 内容 | 文件数 |
+|---|---|---|
+| `7f35a9e` | chore: 第一版发布（引擎·契约·规则·工具·文档）＝`RAG/` `Flask/` `OpenAPI/` `tools/` `docs/` `AGENTS.md` `README.md` `LICENSE` `.gitignore` ＋ `data/` 两份出处记录 | 60 |
+| `f83626a` | feat(web): 前端三区页面＝`Web/**`（含 `TRACE.md` 留痕） | 12 |
+
+提交前核验（不是引用旧结论，是当场重跑）：`python tools/check_contract.py` → **OK**；
+`git ls-tree -r --long HEAD` 最大 blob ＝ `docs/API_CHANGELOG.md` **238,481 B**（GitHub 单文件上限 100 MB，余量充足）；
+提交树里**零** `.tsv/.onnx/.sqlite3/.jsonl/.log/.json`，`data/` 只有 `datasets/SOURCE.txt` 与 `raw/NOTE.txt`，`runtime/` 整目录不在树里；
+暂存内容 grep `C:\Users\Wuan`／个人实验目录 → 零命中（`AGENTS.md`/`README.md` 里出现的都是 `$USERPROFILE`/`$SCRATCH` 占位写法）。
+工作树 commit 后 `git status --short` 为空；`origin` 已配但 `origin/main` 不存在＝**确实没推过**。
