@@ -1272,3 +1272,75 @@ raw `answer` ＝「…严重烧伤或高蛋白饮食等**（依据段落1,2,4,7�
 提交树里**零** `.tsv/.onnx/.sqlite3/.jsonl/.log/.json`，`data/` 只有 `datasets/SOURCE.txt` 与 `raw/NOTE.txt`，`runtime/` 整目录不在树里；
 暂存内容 grep `C:\Users\Wuan`／个人实验目录 → 零命中（`AGENTS.md`/`README.md` 里出现的都是 `$USERPROFILE`/`$SCRATCH` 占位写法）。
 工作树 commit 后 `git status --short` 为空；`origin` 已配但 `origin/main` 不存在＝**确实没推过**。
+
+## 2026-12-03 17:0x ｜ 发布：演示库快照进仓库 ＋ README「拿到仓库之后」一节 ＋ push 上线
+
+**作者**：总汇报者 `5e024a9a`（用户 12-03 16:4x 拍板「选 A 清孤儿版，README 写 C 复现路径，然后 push 上线」）。
+**动的区**：`dist/`（新增）、`tools/restore_index.py`（新增）、`README.md`、`data/raw/NOTE.txt`、
+`RAG/api.py`／`RAG/evaluate.py`／`RAG/rerank.py`（**三处只是文档串/注释**，跨区代写，见下）、`AGENTS.md`。**零代码行为改动、零契约变更**（仍 0.6.0／4 接口·4 路由，自检 OK）。
+
+### 为什么不能"直接把向量库投进去"（先量约束再决定，不是凭印象）
+
+GitHub 公开口径（我这次是去官方文档核的，不是复述记忆）：**git 仓库单文件 >100 MiB 直接拒 push**、
+>50 MiB 仅告警、网页上传限 25 MiB、仓库体积建议 <1 GB（强烈建议 <5 GB）；
+**Release 附件是另一套规则**：单文件 <2 GiB、总量与带宽不限、一个 release 最多 1000 个附件。
+现役库实测 `data/index` **6.2 GB**，最大单文件 `93c5b2fd…/data_level0.bin` **3,879 MB**＝上限的 38 倍，
+`chroma.sqlite3` 也有 2,376 MB。gzip 抽样压缩率：向量 92.5%、sqlite 40.1%、`chunks.jsonl` 10.0%
+⇒ 全量包 ≈4.5 GB 且**必须分卷**。所以我给的三条路里，"commit 全量库"物理上不可能。
+
+⚠ **但真正的拦路石不是体积**：`RAG/vectorstore.py:163` 是 `col.add(ids=…, embeddings=…, metadatas=…, documents=…)`
+——**原文就存在 `chroma.sqlite3` 里**。所以"打包索引"实质是**二次分发语料正文**。这一点我在给方案时明说过，
+用户仍选 A（只 1 万条、研究演示用途），许可判断归他，我把边界写进 `dist/DEMO_PACK.md` 并留了"删掉该文件即可、
+代码不依赖它"的退路。**没有 LICENSE 文件**：`data/datasets/Multi-CPR/` 里只有 README，天池页面条款我没核过。
+
+### 落盘的东西
+
+| 文件 | 内容 |
+|---|---|
+| `dist/medical_demo_10k.tar.gz` | **49.93 MiB**（刻意压在 50 MiB 告警线之下），SHA256 `1da647e3e420e1728bfd50f2aadd15512df2ab40744300a78356a865869fc80f` |
+| `dist/DEMO_PACK.md` | 内含清单、`build.json` 摘要、装法、实测输出、**两条口径警告**（1 万候选不可与论文同列／阈值全绑 96 万库）、许可说明与退路、打包步骤可复现 |
+| `tools/restore_index.py` | 校验 SHA256 → **拒覆盖已有库**（非空即中止，要 `--force`）→ 解到 `data/index`+`data/meta` → 打印带 `RAG_DEMO_COLLECTION=medical_10k` 的启动命令 → `--verify` 另起子进程真开库 |
+
+### 打包三步都有物证（没有一步是引用中午的旧结论）
+
+1. **孤儿当场重判**：只读 `data/index_10k/chroma.sqlite3` 的 `segments` 表 ⇒ live＝`e8fefd0c`，
+   故剔除 37.83 MB 的 `9e7b0039`（12-01 那次 ef=400 重建后的孤儿）。包因此从 85.9 MiB 降到 49.93 MiB。
+   （判据沿用 12-02 那条：`segments` 表没有路径列，只能"目录清单 × sqlite 里的 segment id 集合"对账。）
+2. **VACUUM 只在副本上做**：31.14 → 29.64 MB，另清掉纯运行日志表 `acquire_write` 61 行。
+   **改完必须验**：`health issues=[]`、`search collection_count=10000`、`answer` 正常出答案 10.4 s
+   ⇒ Chroma 库没被 VACUUM 弄坏，才敢打进包。
+3. **现场补 `chunks.sqlite3`**：`data/meta_10k` 那份本来没有它，直接打包会让每个下载者每次检索都吃一条
+   "退回整表载入"issue。用 `RAG.chunksdb.build_from_jsonl` 现生成（10,000 行／1.09 MB），
+   重打后 `issues` 只剩两条与演示无关的说明。
+
+### README 新增「拿到仓库之后：三种把知识库跑起来的方式」
+
+① 演示包（10 秒，含实测 4.7 s／10.4 s 的输出样例）；② 自建 96 万全量（天池 132745 → 511 MB →
+`data/raw/medical_passages_full.tsv` → `python -c "from RAG import api; print(api.ingest())"`，
+实测 5 h 03 min／18.94 ms 每行／6.2 GB／打开需 ≈4.3 GB 内存，**中断不能从 HTTP 续跑**）；
+③ 自带语料（`pid<TAB>text` UTF-8 无 BOM，实测 2 行 3.4 s 建完、目录自动创建、无需手工 mkdir）。
+
+外加两条**实测出来的坑**，之前仓库里一个字都没写：
+- `ingest()` 是先删后建 ⇒ 目录里混进一个非 `pid<TAB>text` 文件会让整次重建抛 `CorpusError` 中止，
+  **而旧库此时已被清空**（我拿 `bad_notes.txt` 撞出来的原话：`一行 passage 都没读出来——不是 5.4 声明的 pid<TAB>text 形态`）。
+- `qwen3.5:4b` 要求 **Ollama ≥ 0.40**（11-30 那次旧版是在下载前就被服务端拒的），`ollama pull` 前先看 `ollama -v`。
+
+### 顺手修的四处假话（都是文档串/注释，无行为改动）
+
+`data/raw/NOTE.txt` 还写着「知识库方向未定，暂不解析任何格式」（方向 11-30 就定了）；
+`RAG/api.py` 的"规矩二"、`RAG/evaluate.py` 第 6 行、`RAG/rerank.py` 第 33 行仍把重排权重与评测产物
+指到仓库外的 `D:\Cache\RAG_Demo\`（12-03 已移植进 `runtime/`）——下载者按注释去放权重会放错地方。
+这三处在区域 C，我按第 10 节"必要时跨区代写"处理并在此留痕；`py_compile` 三文件全过、自检 OK。
+
+### 我在这次自查里改掉的两处自己的错
+
+1. `tools/probes/README.md` 新增的两行里，我把"p1 两轮 92/92 逐位相同"记到了 14 发配对产物上——
+   那是**试卷一 run1/run2 复核**的结论。已改成引用 `docs/API_CHANGELOG.md` 16:2x 节。
+2. 同一行写"4 道 p1 误杀仍拒"，而 `c10_pair14_r1.json` 里 `low_rerank_p1` 实际是 **9 道**，
+   剥离那发也应引用字段名（`draft_has_gap`／`answer_has_gap`／`strip_issue`）而非我的中文转述。已按产物逐行改齐。
+
+### push 与遗留
+
+`git push -u origin main`（分支 `main`，remote `github.com/Qin268Ten/M_RAG_Demo`）。**不打 tag**；
+参数只读接口 `GET /api/config/params`＝契约 **0.7.0** 那条链用户已明确"是下一个版本问题"，本轮不做。
+

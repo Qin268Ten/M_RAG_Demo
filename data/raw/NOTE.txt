@@ -1,2 +1,12 @@
-语料投放区（区域 C / RAG 独占写，任何代码不得删除或原地改写本目录文件）。
-知识库方向未定，暂不解析任何格式；确定后在此放原始文档。
+语料投放区（区域 C / RAG 独占写；任何代码不得删除或原地改写本目录文件）。
+
+方向已定＝中文医疗段落检索（AGENTS.md 5.4），语料来源＝天池 Multi-CPR 数据集 132745 的 medical 域。
+本目录唯一的入口判据：`RAG/documents.py:user_files()` 只扫本层文件、忽略隐藏文件与本 NOTE.txt。
+
+入库格式（实测判据，不是建议）：UTF-8 **无 BOM** 的 TSV，**每行恰好两列 `pid<TAB>text`**，无嵌入换行。
+不符合这个形态的文件会让整次 `ingest()` 抛 CorpusError 中止——而且因为它是**先删后建**，
+此时旧库已被清空。放文件前先核格式（`dist/DEMO_PACK.md` 与 README「拿到仓库之后」一节有可复制的命令）。
+
+现役两个库（都不进 git，见根目录 .gitignore）：
+  data/index  ＝ medical_full，960,526 条 × 1024 维，6.2 GB —— 本仓库对外指标的唯一口径
+  data/index_10k ＝ medical_10k，10,000 条基线；它的快照随 dist/medical_demo_10k.tar.gz 分发

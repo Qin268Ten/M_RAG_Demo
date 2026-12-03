@@ -30,7 +30,7 @@
    结论：`p1` 绑**池深、temperature=1、int8 分数量纲、当前 collection＋embedding** 四件事，改任一要重标；
    批形与 `max_len` 属「稳定性」层面——改它们实测只差 ±0.005（噪声内），为求稳仍建议顺手重标一次。
 
-3. **权重是环境件**：默认 `D:\Cache\RAG_Demo\reranker\bge-reranker-v2-m3-int8\`（570 MB
+3. **权重是环境件**：默认 `runtime/reranker/bge-reranker-v2-m3-int8/`（570 MB
    `model_int8.onnx` + `tokenizer.json`），可用 `RAG_DEMO_RERANK_DIR` 覆盖，**绝不进仓库**。
    缺失或载入失败 ⇒ `available()`/`score_pairs()` 让调用方**显式降级**回纯余弦路，
    不抛异常打死 `answer()`（代价：拿不到那 24 题的注入召回增益，页面上以 issue 报出）。

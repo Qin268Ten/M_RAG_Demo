@@ -1,0 +1,9 @@
+# 二进制分发件：禁止 Git 做任何换行转换
+# 起因＝本机 core.autcrlf 生效中，commit 时满屏 "LF will be replaced by CRLF" 警告；
+# dist/ 里那份 Chroma 库快照一旦被转换就直接损坏（Git 通常会自己识别成二进制而跳过，
+# 但这属于"碰巧对"，写死更稳）。
+# ⚠ 本文件刻意**不动** text/eol 规则——那会把工作树里现有文件全部重写成 LF，属另一个决定（AGENTS §8 未决）。
+*.tar.gz binary
+*.gz binary
+*.onnx binary
+*.sqlite3 binary

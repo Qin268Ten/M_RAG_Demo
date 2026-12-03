@@ -353,7 +353,8 @@ def answer(
     482 → RRF 506，只丢 2 道 cos25 原有命中）。
     ⚠ 规矩一：**拒答措辞只作 issue 记录、绝不作判据**（实测 19/113 道作答草稿含"未提及/无法回答"式
     长拒答，抬残留上限会误杀"先给结论再说明依据不足"的正解）。
-    ⚠ 规矩二：**重排是环境件**，`RERANK_MODEL_DIR`（默认 `D:\Cache\RAG_Demo\reranker\...`，570 MB）
+    ⚠ 规矩二：**重排是环境件**，`RERANK_MODEL_DIR`（默认 `runtime/reranker/bge-reranker-v2-m3-int8/`，570 MB；
+    12-03 从仓库外的缓存目录移植进项目，整目录 `.gitignore`；`RAG_DEMO_RUNTIME` / `RAG_DEMO_RERANK_DIR` 可改址）
     缺失或权重损坏 ⇒ 自动退回"余弦前 slots 段"＝C-5 行为并在 `issues` 里写明，**不抛异常**；
     `RERANK_ENABLED=false` 同义（可用 `RAG_DEMO_RERANK=false` 热切）。
     ⚠ 规矩三：`p1` 阈值绑**池深＋temperature=1＋int8 分数量纲＋当前 collection＋embedding**，

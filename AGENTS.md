@@ -140,6 +140,7 @@ Web（原生 HTML+CSS+JS）→(仅 HTTP，按 OpenAPI 契约)→ Flask（HTTP �
 | `data/meta/` | 元数据：文档清单、chunk 映射、构建摘要 | C | 可再生，**与 index 同生命周期** | 与 index 一起删 |
 | `data/datasets/` | 第三方数据集原件（当前＝Multi-CPR，511 MB，用户 2026-11-30 放入） | 用户放、C 只读 | 名义可重下，**实际当场保留不删** | 任何代码不得删除；重下要登录天池 |
 | `runtime/` | **项目内运行时件（12-03 从 `D:\Cache\RAG_Demo` 移植）**：`runtime/reranker/`＝570 MB 重排权重（用户放、代码只读）；`runtime/eval/`＝评测/探针的复现输入与产物 | 权重＝用户放；产物＝C 写 | 权重名义可重下；`eval/` 可再生 | **整目录 `.gitignore`，绝不进 git**（GitHub 单文件 100 MB 上限）。改址走 `RAG_DEMO_RUNTIME`（或兼容旧名 `RAG_DEMO_CACHE`）；**权重缺失不是报错，是第 2.5 层 `p1` 判据整层失效**，见 §8 第 20 条 |
+| `dist/` | **发布分发件（12-03 新增，是上一条"产物不进 git"的唯一例外）**：`dist/medical_demo_10k.tar.gz`＝1 万条演示库快照（**49.93 MiB**，卡在 GitHub 的 50 MiB 告警线之下），配 `tools/restore_index.py` 与 `dist/DEMO_PACK.md` | 总汇报者写（打包过程在 scratch，不落仓库） | 名义可由 ② 的建库路径重生成 | **进 git**，但内容受两条硬约束：① SHA256 冻结在 `tools/restore_index.py:PACK_SHA256` 且必须与 `dist/DEMO_PACK.md` 逐字一致，重建包必须**同时改两处并重新验收**；② 包里含**天池语料正文**（Chroma 的 `documents` 字段），分发范围＝研究演示，见 §8 第 21 条；**禁止把 96 万全量库或任何 `data/index` 现役内容打进 `dist/`** |
 
 `docs/` 不参与：它只装 `API_CHANGELOG.md` 这类**追加式人工记录**，而元数据每次重建索引都会被**整体覆写**，两者生命周期相反。原"元数据保存在 `docs/`"的口径作废（第 8 节第 4 条已结）。
 
@@ -311,6 +312,8 @@ powershell -NoProfile -Command "Start-Process -FilePath 'D:\Python\python.exe' -
 
     `Flask/`、`Web/`、`OpenAPI/` 三个区**零绝对路径**（已 grep 复核）。**待拍板的处理路**：② 是主问题——(a) 只在 `README`/页面显式报告"重排未就绪"（现状：`issues` 里有，`/api/health` 不暴露）；(b) 给 `/api/health` 加只读 `rerank.ready`（字段新增，非破坏性，但要再派一次 B）；(c) **权重缺失时直接判定 `answer()` 的拒答口径不可用**（`ok=false`＋说明），把"静默换尺子"变成"明确不可用"。我倾向 **(a)＋(c) 的轻版**（不动契约、不派跨区），(b) 留到真要做多 collection 时再说。用户 12-03 已说「后续重排权重再说」⇒ 本条**只登记不实施**。
 
+21. **发布形态：演示库快照已随仓库分发，全量库永不（12-03 用户拍板＝方案 A 清孤儿版 ＋ README 写 C 复现路径 ＋ push 上线）**：我先量了硬约束再给路——现役 `data/index` 6.2 GB，最大单文件 `93c5b2fd…/data_level0.bin` **3,879 MB**，而 GitHub 的公开口径是**单文件 >100 MiB 直接拒 push、>50 MiB 警告、仓库建议 <1 GB（强烈建议 <5 GB）**，Release 附件才是 **<2 GiB/文件、总量与带宽不限**；gzip 抽样压缩率＝向量 92.5%／sqlite 40.1%／`chunks.jsonl` 10.0% ⇒ 全量包约 4.5 GB 且**仍需分卷**。**关键事实不只是体积**：`RAG/vectorstore.py:163` 是 `col.add(..., documents=list(documents))`，**原文就存在 `chroma.sqlite3` 里**，所以"打包索引"＝"二次分发语料正文"，用户知情后仍选 A（只 1 万条，作研究演示）。落盘＝`dist/medical_demo_10k.tar.gz`（49.93 MiB，SHA256 `1da647e3e420e1728bfd50f2aadd15512df2ab40744300a78356a865869fc80f`）＋ `tools/restore_index.py`（校验哈希→拒覆盖→解到 `data/index`+`data/meta`→`--verify` 子进程真开库）＋ `dist/DEMO_PACK.md`。**打包三步都有物证**：① 孤儿身份**当场重跑**（只读 `data/index_10k/chroma.sqlite3` 的 `segments` 表：live＝`e8fefd0c`，故剔除 37.83 MB 的 `9e7b0039`，包从 85.9 MiB 降到 49.93 MiB）；② VACUUM＋清 `acquire_write`（61 行）**只在副本上做**，随后 `health`/`search`/`answer` 三连复验库没坏（`issues=[]`、`collection_count=10000`、答案正常 10.4 s）；③ 用 `RAG.chunksdb.build_from_jsonl` 现补 `chunks.sqlite3`（1.09 MB），否则演示者每次检索都吃一条"退回整表载入"issue。**已写进 README 的口径限制**：这份包是 1 万候选，`p1 0.1573`／粗闸 0.60／caveat 0.70 全绑 96 万库标定，换库即失效，`build.json` 的 `partial=true` 是真话；对外指标仍只有 96 万那一组可比。**遗留**：全量库不提供下载，走 README 的自建路径（天池 132745 → 511 MB → `data/raw/medical_passages_full.tsv` → `ingest()` 5 h 03 min）。要不要挂 GitHub Release（把 10k 包挪出 git、或将来放全量分卷）＝等用户下次点名。
+
 ### 2026-12-02 用户拍板（三条，覆盖上面第 11 / 12 / 14 条的"待点头"状态）
 
 - **第 14 条：已结案并已实现。** `POST /api/index/rebuild` 新增**必填** `confirm: "DROP_INDEX"`（大小写敏感、不 strip；缺失或值不符 → 400 `confirmation_required`；非字符串 → 400 `invalid_field_type`；**不透传给 `RAG.api.ingest()`**）。契约 `info.version` 0.4.0 → **0.5.0 / BREAKING**，三处版本号已同步。统一必填而非按 collection 分流的原因：B 层拿不到默认 collection，分流要跨区给 C 加只读门面。**今后同类写接口的验收红线：禁止用"真跑一次成功的 ingest"验正例**（一次成功返回即整体覆写 `data/meta/` 三件套）；正例只能用 `test_client()` + monkeypatch `RAG.api.ingest`。区域 A 跟进＝任务 A-5 **已完成并复核**（口令只在 `js/api.js:22` 定义一处、`window.prompt` 逐字比对、错口令零副作用；红线守住＝全程没真提交过一次带正确口令的重建）。
@@ -344,6 +347,8 @@ powershell -NoProfile -Command "Start-Process -FilePath 'D:\Python\python.exe' -
 - **不并发派发任务**：同一时刻只让一个子对话写盘；总汇报者正在改 `AGENTS.md` 时不派发（今天已被并发写撞坏过两次）。
 - 不靠标题认对话：标题可改可重名，跨对话引用与派发一律用 `sessionId`（第 10 节）。
 - 不动 `D:\RAG_Demo` 之外的目录；不清理、不重构其他工作区。
+- **`dist/` 只允许那一份演示库快照**（12-03 新增）：任何 >50 MiB 的二进制不得 `git add`——GitHub 的硬数是**单文件 >100 MiB 直接拒 push**、>50 MiB 警告、网页上传限 25 MiB、仓库建议 <1 GB（现役 96 万库最大单文件实测 3,879 MB，是上限的 38 倍，物理上进不来）。重建演示包必须**同时**改 `tools/restore_index.py:PACK_SHA256` 与 `dist/DEMO_PACK.md` 的哈希并重新跑 `--verify` 三连；只改包不改哈希＝下载者被脚本中止（这是设计意图，不是 bug）。
+- **不把 96 万全量库、`data/index`／`data/meta` 现役内容、或任何评测行文件打包分发**（见 §8 第 21 条：打包索引＝二次分发语料正文，许可口径已由用户限定为"研究演示、只此 1 万条"）。
 
 ## 10. 协作拓扑：总汇报者 + 三个子对话（2026-11-30 用户定案）
 

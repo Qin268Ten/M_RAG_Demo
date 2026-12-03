@@ -3,7 +3,7 @@
 红线（AGENTS.md 5.4 第 10 条 + 第 9 节）：
 - `dev.query.txt` / `qrels.dev.tsv` 只当**评测集**读，绝不进索引；本轮也不把 query 写进任何库。
 - 指标出来什么样就报什么样。**禁止**为了让数字好看去调 k、改清洗、改文本；要建议就写进 `advice`。
-- 产物只落 `config.EVAL_OUT_DIR`（＝`D:\Cache\RAG_Demo\`）。`data/` 与 `docs/` 都不装运行产物（5.3）。
+- 产物只落 `config.EVAL_OUT_DIR`（＝`runtime/eval/`；12-03 起在项目内，整目录 `.gitignore`）。`data/` 与 `docs/` 都不装运行产物（5.3）。
 
 两条口径事实（2026-12-01 实测，别当两个成果报）：
 - 每个 qid **恰好 1 个金标 pid** ⇒ `recall@k ≡ hit@k`，本脚本只报 hit@k。

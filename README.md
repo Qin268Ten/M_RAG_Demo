@@ -51,6 +51,47 @@ python Flask/app.py                          # 起服务，然后开 http://127.
 `runtime/` 整目录在 `.gitignore` 里；它也可以指到别处——`RAG_DEMO_RUNTIME` 环境变量（或沿用旧名 `RAG_DEMO_CACHE`）
 整体改址，`RAG_DEMO_RERANK_DIR` / `RAG_DEMO_INDEX_DIR` / `RAG_DEMO_META_DIR` / `RAG_DEMO_RAW_DIR` 单独改。
 
+## 拿到仓库之后：三种把知识库跑起来的方式
+
+新 `clone` 里 **没有** `data/index` 与 `data/meta`（那是可再生产物）。所以下面三选一。
+
+**① 用随仓库分发的演示库（约 10 秒，推荐先走这条）**
+
+```
+python tools/restore_index.py --verify
+$env:RAG_DEMO_COLLECTION="medical_10k"; python Flask/app.py     # PowerShell（bash 用 RAG_DEMO_COLLECTION=… python Flask/app.py）
+```
+
+包是 `dist/medical_demo_10k.tar.gz`，**49.93 MiB、1 万条 × 1024 维、cosine、`ef_search=400`**，
+装完 `health` 就是 `built=true`、`search` 有真命中、`answer` 能出带依据段落的答案（本机实测 4.7 s／10.4 s）。
+⚠ **但它只有 1 万候选，本仓库对外的检索指标与拒答阈值全都是绑 96 万库标定的**——在这份库上看到的
+拒/答行为只说明链路通，不代表指标；`build.json` 里 `partial=true` 也是真话。细节与许可说明见 `dist/DEMO_PACK.md`。
+
+**② 自己建 96 万全量库（约 5 小时，唯一能复现对外数字的路）**
+
+```
+# 1. 去天池数据集 132745 下载 Multi-CPR（511 MB，需登录），解压到 data/datasets/Multi-CPR/…
+#    出处与实测行数见 data/datasets/SOURCE.txt；这份原件代码只读、不参与入库扫描
+# 2. 把 medical 域的 corpus.tsv 复制成语料（不改内容、不清洗）
+cp data/datasets/Multi-CPR/Multi-CPR/data/medical/corpus.tsv data/raw/medical_passages_full.tsv
+# 3. 建库（进程内那条最直接；页面按钮是 /api/index/rebuild，要先输口令 DROP_INDEX）
+python -c "from RAG import api; print(api.ingest())"
+```
+
+实测：**5 h 03 min／18.94 ms 每行／产物 6.2 GB**；打开这份库需要 **≈4.3 GB 内存**，冷启动首调实测 48.6 s，
+所以客户端超时建议 ≥240 s。⚠ 中断后**没法从 HTTP 续跑**（`offset/append/finalize` 传不到路由层，已登记在 `AGENTS.md` §8 第 14 条）。
+
+**③ 换成你自己的语料（几分钟，验证格式用）**
+
+`data/raw/` 里放一个 UTF-8（无 BOM）的 TSV，**每行恰好两列 `pid<TAB>text`**（`pid` 是字符串、用来对齐评测），
+然后跑上面第 3 步。实测 2 行自建语料 `ingest()` **3.4 秒**跑通、目录自动创建、`search`/`answer` 都正常。
+
+⚠ **两个坑**（都是实测，不是推测）：
+① `ingest()` 是**先删后建**——如果目录里混进一个不符合 `pid<TAB>text` 的文件（比如普通 `.txt` 笔记），
+整次重建会抛 `CorpusError` 中止，而**旧库此时已经被清空**（实测报错：`bad_notes.txt 一行 passage 都没读出来——不是 5.4 声明的 pid<TAB>text 形态`）。放新文件前先确认格式。
+② 生成模型 `qwen3.5:4b` 要求 **Ollama ≥ 0.40**（旧版会在开始下载前就被服务端拒绝），
+`ollama pull` 之前先 `ollama -v` 看一眼。
+
 ## 数字（都是本机跑出来的，不是页面转述）
 
 **检索**：全量 960,526 条 × 1024 维、`cosine`、`ef_search=400`，建库 5 h 03 min（18.94 ms/行）。
